@@ -107,12 +107,18 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     // ---- transcription ----------------------------------------------------------
 
-    fun requestTranscribe(uri: Uri, displayName: String, backendOverride: String? = null) {
-        if (graph.coordinator.isBusy || TranscriptionBus.isActive) {
-            // Never clobber a running job's state; tell the user instead.
-            showMessage(UiMessage("Another transcription is still running — try again when it finishes."))
-            return
-        }
+    /** The batch: every file picked or shared, with its status. */
+    val queue = com.anywhere.transcript.transcription.TranscriptionQueue.items
+
+    fun requestTranscribe(uri: Uri, displayName: String, backendOverride: String? = null) =
+        requestTranscribeAll(listOf(uri to displayName), backendOverride)
+
+    /**
+     * Queues one or more files. They run one after another in the
+     * foreground service; adding while a job runs simply extends the queue.
+     */
+    fun requestTranscribeAll(files: List<Pair<Uri, String>>, backendOverride: String? = null) {
+        if (files.isEmpty()) return
         val model = graph.modelRepo.selectedOrDefault(settings.value, effectiveTier.value)
         val hexArch = com.anywhere.transcript.data.Hexagon.deviceArch()
         val qnnReadyHere = hexArch != null && com.anywhere.transcript.engine.QnnWhisperEngine.modelsReady(getApplication(), hexArch)
@@ -122,32 +128,54 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
         if (!willUseQnn && model == null) {
             // Nothing usable on the whisper.cpp engine: fail visibly instead of
             // starting a service that would sit stuck in IDLE forever.
-            TranscriptionBus.update {
-                it.copy(
-                    phase = com.anywhere.transcript.transcription.JobPhase.ERROR,
-                    fileName = displayName,
-                    error = "No usable model. Download one from the Models tab first" +
-                        " (or the QNN Turbo package for this chip).",
-                    modelMissing = true,
-                )
+            if (!TranscriptionBus.isActive) {
+                TranscriptionBus.update {
+                    it.copy(
+                        phase = com.anywhere.transcript.transcription.JobPhase.ERROR,
+                        fileName = files.first().second,
+                        error = "No usable model. Download one from the Models tab first" +
+                            " (or the NPU package for this chip).",
+                        modelMissing = true,
+                    )
+                }
             }
             return
         }
+        val busy = graph.coordinator.isBusy || TranscriptionBus.isActive
+        com.anywhere.transcript.transcription.TranscriptionQueue.enqueue(
+            files.map { (uri, name) -> Triple<Any, String, String?>(uri, name, backendOverride) },
+        )
+        if (busy) {
+            showMessage(
+                UiMessage(
+                    if (files.size == 1) "Added to the queue" else "Added ${files.size} files to the queue",
+                ),
+            )
+        }
         val intent = Intent(getApplication(), TranscriptionService::class.java).apply {
             action = TranscriptionService.ACTION_START
-            data = uri
-            putExtra(TranscriptionService.EXTRA_NAME, displayName)
-            if (backendOverride != null) putExtra(TranscriptionService.EXTRA_BACKEND, backendOverride)
         }
         ContextCompat.startForegroundService(getApplication(), intent)
     }
 
+    /** Skips the file being transcribed; the rest of the queue carries on. */
     fun cancel() {
         TranscriptionBus.requestCancel()
     }
 
+    /** Stops the current file and drops everything still waiting. */
+    fun cancelAll() {
+        com.anywhere.transcript.transcription.TranscriptionQueue.cancelPending()
+        TranscriptionBus.requestCancel()
+    }
+
+    fun removeFromQueue(itemId: Long) = com.anywhere.transcript.transcription.TranscriptionQueue.remove(itemId)
+
     fun dismissResult() {
-        if (!TranscriptionBus.isActive) TranscriptionBus.reset()
+        if (!TranscriptionBus.isActive) {
+            TranscriptionBus.reset()
+            com.anywhere.transcript.transcription.TranscriptionQueue.clearFinished()
+        }
     }
 
     // ---- models -----------------------------------------------------------------

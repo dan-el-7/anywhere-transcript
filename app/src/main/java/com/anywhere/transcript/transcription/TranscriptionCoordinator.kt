@@ -186,17 +186,16 @@ class TranscriptionCoordinator(
             val segments = mutableListOf<TranscriptSegment>()
             val text = StringBuilder()
             var audioMs = 0L
+            var skippedMs = 0L
             try {
                 val opened = decoder.open(uri)
                 audioMs = maxOf(opened.durationMs, 0L)
                 bus.update { it.copy(phase = JobPhase.DECODING, progress = -1f) }
 
-                val windowSec = when {
-                    useQnn -> 30
-                    tier == DeviceTier.LOW -> 60
-                    tier == DeviceTier.MID -> 120
-                    else -> 300
-                }
+                // 30 s windows on every engine: whisper decodes in 30 s chunks
+                // anyway, progress moves per window, and a window the decoder
+                // gets stuck on (see STALL_MS) costs at most 30 s of audio.
+                val windowSec = 30
                 val totalMs = opened.durationMs
                 var windowStartMs = 0L
 
@@ -238,8 +237,16 @@ class TranscriptionCoordinator(
                             "window done (QNN): sec=${window.size / 16000.0} peak=${"%.3f".format(peak)} rms=${"%.4f".format(rms)} chars=${windowText.length}",
                         )
                     } else {
+                        // Watchdog: on some audio (music, a wrongly guessed
+                        // language) the decoder loops, retrying the same chunk
+                        // at rising temperatures. On the NPU that's seconds; on
+                        // the CPU it's many minutes with no visible progress.
+                        // Give up on a window that makes no progress for STALL_MS.
+                        var lastActivity = SystemClock.elapsedRealtime()
+                        var stalled = false
                         val cb = object : TranscriptionCallback {
                             override fun onProgress(percent: Int) {
+                                lastActivity = SystemClock.elapsedRealtime()
                                 val frac = if (totalMs > 0) {
                                     ((windowStartMs + windowMs * percent / 100.0) / totalMs).coerceIn(0.0, 0.999)
                                 } else {
@@ -249,6 +256,7 @@ class TranscriptionCoordinator(
                             }
 
                             override fun onSegment(startMs: Long, endMs: Long, segText: String): Boolean {
+                                lastActivity = SystemClock.elapsedRealtime()
                                 val trimmed = segText.trim()
                                 if (trimmed.isNotEmpty()) {
                                     segments.add(TranscriptSegment(startMs + windowStartMs, endMs + windowStartMs, trimmed))
@@ -258,7 +266,14 @@ class TranscriptionCoordinator(
                                 return true
                             }
 
-                            override fun shouldContinue(): Boolean = !TranscriptionBus.cancelRequested
+                            override fun shouldContinue(): Boolean {
+                                if (TranscriptionBus.cancelRequested) return false
+                                if (SystemClock.elapsedRealtime() - lastActivity > STALL_MS) {
+                                    stalled = true
+                                    return false
+                                }
+                                return true
+                            }
                         }
 
                         val ok = WhisperEngine.transcribe(ctx, window, s.language, s.translateToEnglish, cb)
@@ -269,7 +284,12 @@ class TranscriptionCoordinator(
                         )
                         if (!ok) {
                             if (TranscriptionBus.cancelRequested) break
-                            throw IOException("Whisper failed to transcribe this audio")
+                            if (stalled) {
+                                Log.w(TAG, "window at ${windowStartMs}ms stalled for ${STALL_MS / 1000}s, skipping it")
+                                skippedMs += windowMs
+                            } else {
+                                throw IOException("Whisper failed to transcribe this audio")
+                            }
                         }
                     }
 
@@ -342,7 +362,13 @@ class TranscriptionCoordinator(
                     progress = 1f,
                     partialText = result.text,
                     exportedAs = exportedAs,
-                    error = if (exportFailed) "Auto-export failed — check the folder in Settings." else null,
+                    error = listOfNotNull(
+                        if (skippedMs > 0) {
+                            "Skipped ${com.anywhere.transcript.ui.components.Format.duration(skippedMs)} of audio the model " +
+                                "got stuck on. Setting the language in Settings usually helps."
+                        } else null,
+                        if (exportFailed) "Auto-export failed. Check the folder in Settings." else null,
+                    ).joinToString("\n").ifEmpty { null },
                 )
             }
         } catch (ce: CancellationException) {
@@ -406,5 +432,7 @@ class TranscriptionCoordinator(
 
     private companion object {
         const val TAG = "Transcription"
+        /** A window with no progress for this long is abandoned (decoder loop). */
+        const val STALL_MS = 180_000L
     }
 }

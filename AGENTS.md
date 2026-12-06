@@ -9,7 +9,7 @@ no filler, no process narration.
 
 ```bash
 JAVA_HOME="D:/IDEs/Android Studio/jbr" ./gradlew assembleDebug testDebugUnitTest
-ADB="D:/IDEs/SDK/platform-tools/adb.exe"
+ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
 "$ADB" install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -97,12 +97,24 @@ ADB="D:/IDEs/SDK/platform-tools/adb.exe"
   onboardingDone, hideIncompatibleModels (default true).
 - Model selection (`ModelCatalog.selectModel`, mirrored by
   `ModelRepository.selectedOrDefault` — nullable): manual pick if downloaded →
-  tier recommendation if downloaded → ANY downloaded ggml model. Null = no
+  this chip's NPU package if downloaded → tier recommendation if downloaded →
+  ANY downloaded ggml model. Null = no
   ggml model at all → coordinator/viewmodel must surface an ERROR
   (modelMissing=true), never silently return (that stranded the FGS in IDLE).
   QNN packages are never a whisper.cpp fallback.
 
 ## Transcription pipeline invariants
+
+- Batch queue: `TranscriptionQueue` (process-wide) holds every picked/shared
+  file; `TranscriptionService.pump()` runs them one at a time through the single
+  coordinator. Notification Cancel = stop the batch; in-app Cancel skips the
+  current file. A modelMissing ERROR cancels the rest of the batch.
+- whisper.cpp runs in 30 s windows on every engine, with a stall watchdog
+  (`STALL_MS`, 3 min without progress → window skipped, noted in the result):
+  some audio sends the decoder into a temperature-fallback loop that takes
+  many minutes on CPU. Decoder params live in the prebuilt .so (not tunable).
+- QNN language tokens: `QnnWhisperEngine.LANG_ORDER` must match
+  openai/whisper `tokenizer.LANGUAGES` exactly (fr=50265, ja=50266).
 
 - `AudioDecoder` accumulator (`out16k`) grows amortized-doubling with a
   separate `outLen` logical length — do NOT revert to per-chunk copyOf

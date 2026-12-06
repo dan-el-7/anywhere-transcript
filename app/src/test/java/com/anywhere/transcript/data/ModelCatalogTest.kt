@@ -189,4 +189,16 @@ class ModelCatalogTest {
         val picked = ModelCatalog.selectModel(s, DeviceTier.MID) { false }
         assertEquals(null, picked)
     }
+
+    @Test
+    fun `automatic pick prefers this chip's NPU package over the CPU tier model`() {
+        val s = AppSettings(modelId = null)
+        val have = setOf("large-v3-turbo-q8_0", "qnn-turbo-v79")
+        assertEquals("qnn-turbo-v79", ModelCatalog.selectModel(s, DeviceTier.FLAGSHIP, "v79") { it in have }?.id)
+        // a package for another chip never wins
+        assertEquals("large-v3-turbo-q8_0", ModelCatalog.selectModel(s, DeviceTier.FLAGSHIP, "v75") { it in have }?.id)
+        // a manual CPU pick still wins
+        val manual = AppSettings(modelId = "large-v3-turbo-q8_0")
+        assertEquals("large-v3-turbo-q8_0", ModelCatalog.selectModel(manual, DeviceTier.FLAGSHIP, "v79") { it in have }?.id)
+    }
 }

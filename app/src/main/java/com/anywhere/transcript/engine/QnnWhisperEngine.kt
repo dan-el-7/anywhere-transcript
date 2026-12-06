@@ -37,12 +37,15 @@ object QnnWhisperEngine {
     // Whisper language-token order; id = LANG_FIRST + index (matches the
     // native side's LANG_FIRST/LANG_EN/LANG_PT).
     private const val LANG_FIRST = 50259
-    private val LANG_ORDER = listOf(
-        "en", "zh", "de", "es", "ru", "ko", "ja", "fr", "pt", "tr", "pl", "ca",
-        "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms",
-        "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la",
-        "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn",
-        "et", "mk", "br", "ga", "sq", "is", "hy", "ne", "mn", "bs", "kk",
+    // Exactly openai/whisper tokenizer.LANGUAGES order (ko, fr, ja: fr is 50265).
+    internal val LANG_ORDER = listOf(
+        "en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it",
+        "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur",
+        "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn",
+        "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si",
+        "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo",
+        "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha",
+        "ba", "jw", "su", "yue",
     )
 
     private var handle = 0L
@@ -160,7 +163,8 @@ object QnnWhisperEngine {
     }
 
     private fun langToken(languageIso: String): Int {
-        val key = languageIso.ifBlank { "auto" }.lowercase()
+        // Settings uses "nb" for Norwegian; Whisper's token is "no"
+        val key = languageIso.ifBlank { "auto" }.lowercase().let { if (it == "nb") "no" else it }
         // "auto" → LANG_AUTO sentinel: native decodes the language-token argmax
         // at the SOT step and substitutes it, so output follows the spoken
         // language instead of always conditioning on <|en|> (= silent EN

@@ -131,7 +131,7 @@ class ModelRepository(
                 }
             }
         }
-        return ModelCatalog.selectModel(settings, tier) { id -> isDownloaded(id) }
+        return ModelCatalog.selectModel(settings, tier, Hexagon.deviceArch()) { id -> isDownloaded(id) }
     }
 
     fun download(model: ModelInfo) {

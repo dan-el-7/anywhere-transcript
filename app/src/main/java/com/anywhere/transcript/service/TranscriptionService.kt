@@ -15,6 +15,8 @@ import com.anywhere.transcript.TranscriberApp
 import com.anywhere.transcript.transcription.JobPhase
 import com.anywhere.transcript.transcription.TranscriptionBus
 import com.anywhere.transcript.transcription.TranscriptionCoordinator
+import com.anywhere.transcript.transcription.QueueStatus
+import com.anywhere.transcript.transcription.TranscriptionQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +41,7 @@ class TranscriptionService : Service() {
     @Volatile
     private var lastStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
+    private val pumpLock = Any()
 
     private lateinit var builder: NotificationCompat.Builder
 
@@ -77,14 +80,62 @@ class TranscriptionService : Service() {
                         updateNotification(st.fileName, st.progress, st.etaMs())
                     JobPhase.DONE, JobPhase.ERROR, JobPhase.CANCELLED -> {
                         trackedJobId.value = null
-                        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        notifyFinished(st)
-                        // only stop if no newer start arrived meanwhile
-                        stopSelf(lastStartId)
+                        TranscriptionQueue.byJob(st.jobId)?.let { item ->
+                            TranscriptionQueue.finish(
+                                item.id,
+                                status = when (st.phase) {
+                                    JobPhase.DONE -> QueueStatus.DONE
+                                    JobPhase.ERROR -> QueueStatus.FAILED
+                                    else -> QueueStatus.CANCELLED
+                                },
+                                error = st.error.takeIf { st.phase == JobPhase.ERROR },
+                                words = st.result?.text?.split(Regex("\\s+"))?.count { it.isNotBlank() } ?: 0,
+                            )
+                        }
+                        // a missing model fails every file the same way: stop the batch
+                        if (st.phase == JobPhase.ERROR && st.modelMissing) TranscriptionQueue.cancelPending()
+                        if (TranscriptionQueue.pendingCount() > 0) {
+                            lastNotifiedProgress = -1
+                            pump()
+                        } else {
+                            runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            notifyFinished(st)
+                            // only stop if no newer start arrived meanwhile
+                            stopSelf(lastStartId)
+                        }
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Starts the next queued file unless something is already running. A job
+     * this service didn't start (a recording's final pass) is waited out
+     * first; its terminal state then pumps again.
+     */
+    private fun pump() = synchronized(pumpLock) {
+        if (trackedJobId.value != null) return@synchronized
+        if (coordinator.isBusy || TranscriptionBus.isActive) {
+            trackedJobId.value = TranscriptionBus.state.value.jobId
+            return@synchronized
+        }
+        val item = TranscriptionQueue.takeNext()
+        if (item == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(lastStartId)
+            return@synchronized
+        }
+        runCatching { wakeLock?.acquire(2 * 60 * 60 * 1000L) } // 2 hours per file, max
+        val id = coordinator.start(item.androidUri, item.name, item.backendOverride)
+        if (id == null) {
+            // lost a race with another job: put the file back and wait that job out
+            TranscriptionQueue.requeue(item.id)
+            trackedJobId.value = TranscriptionBus.state.value.jobId
+        } else {
+            TranscriptionQueue.attachJob(item.id, id)
+            trackedJobId.value = id
         }
     }
 
@@ -95,29 +146,12 @@ class TranscriptionService : Service() {
         lastStartId = startId
         when (intent?.action) {
             ACTION_CANCEL -> {
+                // from the notification: stop the whole batch
+                TranscriptionQueue.cancelPending()
                 TranscriptionBus.requestCancel()
                 return START_NOT_STICKY
             }
-            ACTION_START -> {
-                val uri: Uri = intent.data ?: run {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
-                runCatching { wakeLock?.acquire(2 * 60 * 60 * 1000L) } // 2 hours max
-                val name = intent.getStringExtra(EXTRA_NAME) ?: "audio"
-                val id = coordinator.start(uri, name, intent.getStringExtra(EXTRA_BACKEND))
-                if (id != null) {
-                    trackedJobId.value = id
-                } else if (TranscriptionBus.isActive) {
-                    // Another job (e.g. a recording's final pass) is running:
-                    // keep it in the foreground until it ends.
-                    trackedJobId.value = TranscriptionBus.state.value.jobId
-                } else {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
-            }
+            ACTION_START -> pump()
             else -> {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -179,13 +213,18 @@ class TranscriptionService : Service() {
         if (pct == lastNotifiedProgress && progress >= 0f) return
         lastNotifiedProgress = pct
         val indeterminate = progress < 0f
+        val items = TranscriptionQueue.items.value
+        val pos = items.indexOfFirst { it.status == QueueStatus.RUNNING }
+        val title = if (items.size > 1 && pos >= 0) {
+            getString(R.string.notif_title) + " · ${pos + 1} of ${items.size}"
+        } else getString(R.string.notif_title)
         val text = when {
             indeterminate -> fileName
             etaMs != null -> "$fileName · $pct% · ~${com.anywhere.transcript.ui.components.Format.duration(etaMs)} left"
             else -> "$fileName · $pct%"
         }
         val notification = builder
-            .setContentTitle(getString(R.string.notif_title))
+            .setContentTitle(title)
             .setContentText(text)
             .setProgress(100, pct, indeterminate)
             .build()
@@ -198,7 +237,26 @@ class TranscriptionService : Service() {
 
     /** Lets the user know a long job finished while they were in another app. */
     private fun notifyFinished(st: com.anywhere.transcript.transcription.TranscriptionUiState) {
-        if (st.phase == JobPhase.CANCELLED || isAppInForeground()) return
+        if (isAppInForeground()) return
+        val batch = TranscriptionQueue.items.value
+        if (batch.size > 1) {
+            val done = batch.count { it.status == QueueStatus.DONE }
+            val failed = batch.count { it.status == QueueStatus.FAILED }
+            if (done + failed == 0) return
+            val n = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_wave)
+                .setContentTitle(resources.getQuantityString(R.plurals.notif_batch_done, done, done))
+                .setContentText(if (failed > 0) "$failed couldn't be transcribed" else "Saved to History")
+                .setContentIntent(mainPendingIntent())
+                .setAutoCancel(true)
+                .build()
+            try {
+                androidx.core.app.NotificationManagerCompat.from(this).notify(DONE_NOTIFICATION_ID, n)
+            } catch (_: SecurityException) {
+            }
+            return
+        }
+        if (st.phase == JobPhase.CANCELLED) return
         val done = st.phase == JobPhase.DONE
         val n = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_wave)

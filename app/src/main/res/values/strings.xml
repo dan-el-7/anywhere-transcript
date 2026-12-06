@@ -6,6 +6,10 @@
     <string name="notif_title">Transcribing</string>
     <string name="notif_cancel">Cancel</string>
     <string name="notif_done_title">Transcript ready</string>
+    <plurals name="notif_batch_done">
+        <item quantity="one">%d transcript ready</item>
+        <item quantity="other">%d transcripts ready</item>
+    </plurals>
     <string name="notif_failed_title">Transcription failed</string>
     <string name="notif_dl_channel_name">Model downloads</string>
     <string name="notif_dl_channel_desc">Progress of model downloads</string>

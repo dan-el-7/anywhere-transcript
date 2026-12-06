@@ -2,7 +2,9 @@ package com.anywhere.transcript.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anywhere.transcript.transcription.JobPhase
+import com.anywhere.transcript.transcription.QueueStatus
 import com.anywhere.transcript.transcription.TranscriptionUiState
 import com.anywhere.transcript.ui.AppViewModel
 import com.anywhere.transcript.ui.components.Format
@@ -59,15 +62,17 @@ fun TranscribeScreen(
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            // The picker's grant is tied to this Activity; the job runs in a
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            // The picker's grant is tied to this Activity; the queue runs in a
             // service and can outlive it (long files, user leaves the app).
-            runCatching {
-                ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val files = uris.map { uri ->
+                runCatching {
+                    ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                uri to (displayName(ctx, uri) ?: "audio")
             }
-            val name = displayName(ctx, uri) ?: "audio"
-            vm.requestTranscribe(uri, name)
+            vm.requestTranscribeAll(files)
         }
     }
     val pickTypes = arrayOf("audio/*", "video/*", "application/ogg", "application/x-ogg")
@@ -113,7 +118,7 @@ fun TranscribeScreen(
         ) {
             when (ui.phase) {
                 JobPhase.IDLE -> IdleContent(vm, onGoToModels, onPick)
-                JobPhase.PREPARING, JobPhase.DECODING, JobPhase.TRANSCRIBING -> ProgressContent(vm, ui)
+                JobPhase.PREPARING, JobPhase.DECODING, JobPhase.TRANSCRIBING -> ProgressContent(vm, ui, onPick)
                 JobPhase.DONE -> ResultContent(vm)
                 JobPhase.ERROR -> ErrorContent(ui, onGoToModels) { vm.dismissResult() }
                 JobPhase.CANCELLED -> CancelledContent(vm)
@@ -138,7 +143,7 @@ private fun IdleContent(vm: AppViewModel, onGoToModels: () -> Unit, onPick: () -
         Spacer(Modifier.height(4.dp))
         Text("Turn speech into text", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(
-            "Pick a recording, or share one from any app. It never leaves your phone.",
+            "Pick one recording or several, or share them from any app. Nothing leaves your phone.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -154,7 +159,7 @@ private fun IdleContent(vm: AppViewModel, onGoToModels: () -> Unit, onPick: () -
     ) {
         Icon(painterResource(com.anywhere.transcript.R.drawable.ic_pick), contentDescription = null)
         Spacer(Modifier.width(8.dp))
-        Text("Choose a file", style = MaterialTheme.typography.titleMedium)
+        Text("Choose files", style = MaterialTheme.typography.titleMedium)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,7 +176,9 @@ private fun IdleContent(vm: AppViewModel, onGoToModels: () -> Unit, onPick: () -
 }
 
 @Composable
-private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transcription.TranscriptionUiState) {
+private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transcription.TranscriptionUiState, onPick: () -> Unit) {
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    val pending = queue.count { it.status == com.anywhere.transcript.transcription.QueueStatus.PENDING }
     val phaseLabel = when (ui.phase) {
         JobPhase.PREPARING -> "Loading model…"
         JobPhase.DECODING -> "Decoding audio…"
@@ -221,18 +228,106 @@ private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transc
         }
     }
 
-    OutlinedButton(
-        onClick = { vm.cancel() },
+    if (queue.size > 1) QueueCard(queue, onRemove = vm::removeFromQueue)
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { vm.cancel() }, modifier = Modifier.weight(1f)) {
+            Text(if (pending > 0) "Skip this file" else "Cancel")
+        }
+        if (pending > 0) {
+            OutlinedButton(onClick = { vm.cancelAll() }, modifier = Modifier.weight(1f)) {
+                Text("Stop all")
+            }
+        }
+    }
+    TextButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) {
+        Text("Add more files")
+    }
+}
+
+/** The batch, one row per file: waiting, running, done or failed. */
+@Composable
+private fun QueueCard(
+    queue: List<com.anywhere.transcript.transcription.QueueItem>,
+    onRemove: (Long) -> Unit,
+) {
+    val done = queue.count { it.finished }
+    Card(
         modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Text("Cancel")
+        Column(Modifier.padding(vertical = 12.dp)) {
+            Text(
+                "Queue · $done of ${queue.size} done",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            queue.forEach { item -> QueueRow(item, onRemove) }
+        }
+    }
+}
+
+@Composable
+private fun QueueRow(item: com.anywhere.transcript.transcription.QueueItem, onRemove: (Long) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 4.dp)
+            .height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            when (item.status) {
+                QueueStatus.RUNNING -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                QueueStatus.DONE -> Icon(painterResource(com.anywhere.transcript.R.drawable.ic_check), "Done", tint = MaterialTheme.colorScheme.primary)
+                QueueStatus.FAILED -> Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), "Failed", tint = MaterialTheme.colorScheme.error)
+                QueueStatus.CANCELLED -> Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), "Skipped", tint = MaterialTheme.colorScheme.outline)
+                QueueStatus.PENDING -> Box(
+                    Modifier
+                        .size(8.dp)
+                        .background(MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape),
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.name,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            val sub = when (item.status) {
+                QueueStatus.DONE -> "${item.words} words · in History"
+                QueueStatus.FAILED -> item.error ?: "Failed"
+                QueueStatus.CANCELLED -> "Skipped"
+                else -> null
+            }
+            if (sub != null) {
+                Text(
+                    sub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (item.status == QueueStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (item.status == QueueStatus.PENDING) {
+            IconButton(onClick = { onRemove(item.id) }) {
+                Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), "Remove from queue", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
 @Composable
 private fun ResultContent(vm: AppViewModel) {
     val ui by vm.uiState.collectAsStateWithLifecycle()
+    val queue by vm.queue.collectAsStateWithLifecycle()
     val result = ui.result ?: return
+    if (queue.size > 1) QueueCard(queue, onRemove = vm::removeFromQueue)
     var showTimestamps by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(copied) {
@@ -359,7 +454,7 @@ private fun ResultContent(vm: AppViewModel) {
     }
 
     OutlinedButton(onClick = { vm.dismissResult() }, modifier = Modifier.fillMaxWidth()) {
-        Text("Transcribe another file")
+        Text(if (queue.size > 1) "Done" else "Transcribe another file")
     }
 }
 

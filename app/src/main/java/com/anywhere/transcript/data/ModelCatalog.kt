@@ -120,10 +120,18 @@ object ModelCatalog {
      * no ggml model is usable at all (QNN packages never run on the whisper.cpp
      * engine, so they don't count as a fallback here).
      */
-    fun selectModel(settings: AppSettings, tier: DeviceTier, isDownloaded: (String) -> Boolean): ModelInfo? {
+    fun selectModel(
+        settings: AppSettings,
+        tier: DeviceTier,
+        hexagonArch: String? = null,
+        isDownloaded: (String) -> Boolean,
+    ): ModelInfo? {
         settings.modelId?.let { id ->
             byId[id]?.let { if (isDownloaded(it.id)) return it }
         }
+        // Automatic: this chip's NPU package beats any CPU model when it's here
+        // (it runs on the QNN engine, never as a whisper.cpp model)
+        hexagonArch?.let { byId["qnn-turbo-$it"] }?.let { if (isDownloaded(it.id)) return it }
         recommendedFor(tier).let { if (isDownloaded(it.id)) return it }
         return all.firstOrNull { !isQnnPackage(it.id) && isDownloaded(it.id) }
     }

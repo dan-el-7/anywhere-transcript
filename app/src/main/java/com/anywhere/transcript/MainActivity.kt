@@ -50,7 +50,7 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
 
-    data class PendingShare(val uri: Uri, val name: String, val backendOverride: String? = null)
+    data class PendingShare(val files: List<Pair<Uri, String>>, val backendOverride: String? = null)
 
     private val pendingShare = MutableStateFlow<PendingShare?>(null)
     private val viewModel: AppViewModel by viewModels()
@@ -89,35 +89,38 @@ class MainActivity : ComponentActivity() {
             else -> emptyList()
         }
         android.util.Log.i("ShareRoute", "handleIntent: ${uris.size} stream uri(s)")
-        val source = uris.firstOrNull() ?: return
+        if (uris.isEmpty()) return
         val backendOverride = intent?.getStringExtra("debug_backend")
 
-        // Copy immediately: share permissions on the source Uri can be transient.
+        // Copy immediately: share permissions on the source Uris can be transient.
         lifecycleScope.launch(Dispatchers.IO) {
             val dir = File(cacheDir, "inbox").apply { mkdirs() }
             runCatching {
                 val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
                 dir.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
             }
-            val name = displayName(this@MainActivity, source) ?: "audio_${System.currentTimeMillis()}"
-            val safeName = name.replace(Regex("[^A-Za-z0-9._ ()-]"), "_")
-            val dst = File(dir, "${System.currentTimeMillis()}_$safeName")
-            val copied = runCatching {
-                contentResolver.openInputStream(source)?.use { input ->
-                    dst.outputStream().use { input.copyTo(it) }
-                }
-                dst.length() > 0
-            }.getOrDefault(false)
+            val copied = mutableListOf<Pair<Uri, String>>()
+            uris.forEachIndexed { i, source ->
+                val name = displayName(this@MainActivity, source) ?: "audio_${System.currentTimeMillis()}_$i"
+                val safeName = name.replace(Regex("[^A-Za-z0-9._ ()-]"), "_")
+                val dst = File(dir, "${System.currentTimeMillis()}_${i}_$safeName")
+                val ok = runCatching {
+                    contentResolver.openInputStream(source)?.use { input ->
+                        dst.outputStream().use { input.copyTo(it) }
+                    }
+                    dst.length() > 0
+                }.getOrDefault(false)
+                if (ok) copied += Uri.fromFile(dst) to name else dst.delete()
+            }
 
-            if (copied) {
-                pendingShare.value = PendingShare(Uri.fromFile(dst), name, backendOverride)
-            } else {
-                dst.delete()
+            if (copied.isNotEmpty()) {
+                pendingShare.value = PendingShare(copied, backendOverride)
+            } else if (!TranscriptionBus.isActive) {
                 TranscriptionBus.update {
                     it.copy(
                         phase = com.anywhere.transcript.transcription.JobPhase.ERROR,
-                        fileName = name,
-                        error = "Could not read the shared audio file.",
+                        fileName = uris.firstOrNull()?.let { u -> displayName(this@MainActivity, u) } ?: "audio",
+                        error = if (uris.size == 1) "Could not read the shared audio file." else "Could not read the shared audio files.",
                     )
                 }
             }
@@ -158,7 +161,7 @@ private fun AppRoot(vm: AppViewModel, pendingShare: MutableStateFlow<MainActivit
         if (!onboarding) {
             pending?.let { p ->
                 tab = 0
-                vm.requestTranscribe(p.uri, p.name, p.backendOverride)
+                vm.requestTranscribeAll(p.files, p.backendOverride)
                 pendingShare.value = null
             }
         }

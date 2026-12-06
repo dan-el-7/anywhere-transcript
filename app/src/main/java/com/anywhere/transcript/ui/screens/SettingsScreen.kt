@@ -40,15 +40,20 @@ import com.anywhere.transcript.data.DeviceTier
 import com.anywhere.transcript.data.Hexagon
 import com.anywhere.transcript.ui.AppViewModel
 
-private val WHISPER_LANGUAGES = listOf(
-    "auto" to "Auto-detect",
-    "en" to "English", "de" to "German", "fr" to "French", "es" to "Spanish", "it" to "Italian",
-    "pt" to "Portuguese", "nl" to "Dutch", "ru" to "Russian", "uk" to "Ukrainian", "pl" to "Polish",
-    "tr" to "Turkish", "ar" to "Arabic", "zh" to "Chinese", "ja" to "Japanese", "ko" to "Korean",
-    "hi" to "Hindi", "id" to "Indonesian", "vi" to "Vietnamese", "th" to "Thai", "fa" to "Persian",
-    "he" to "Hebrew", "el" to "Greek", "sv" to "Swedish", "da" to "Danish", "nb" to "Norwegian",
-    "fi" to "Finnish", "cs" to "Czech", "hu" to "Hungarian", "ro" to "Romanian", "bg" to "Bulgarian",
-    "hr" to "Croatian", "sk" to "Slovak", "ca" to "Catalan",
+private val WHISPER_LANGUAGES = listOf("auto" to "Auto-detect") + listOf(
+    "af" to "Afrikaans", "ar" to "Arabic", "hy" to "Armenian", "az" to "Azerbaijani", "be" to "Belarusian",
+    "bn" to "Bengali", "bs" to "Bosnian", "bg" to "Bulgarian", "yue" to "Cantonese", "ca" to "Catalan",
+    "zh" to "Chinese", "hr" to "Croatian", "cs" to "Czech", "da" to "Danish", "nl" to "Dutch",
+    "en" to "English", "et" to "Estonian", "fi" to "Finnish", "fr" to "French", "gl" to "Galician",
+    "de" to "German", "el" to "Greek", "gu" to "Gujarati", "he" to "Hebrew", "hi" to "Hindi",
+    "hu" to "Hungarian", "is" to "Icelandic", "id" to "Indonesian", "it" to "Italian", "ja" to "Japanese",
+    "kn" to "Kannada", "kk" to "Kazakh", "ko" to "Korean", "lv" to "Latvian", "lt" to "Lithuanian",
+    "mk" to "Macedonian", "ms" to "Malay", "ml" to "Malayalam", "mr" to "Marathi", "ne" to "Nepali",
+    "nb" to "Norwegian", "fa" to "Persian", "pl" to "Polish", "pt" to "Portuguese", "pa" to "Punjabi",
+    "ro" to "Romanian", "ru" to "Russian", "sr" to "Serbian", "sk" to "Slovak", "sl" to "Slovenian",
+    "es" to "Spanish", "sw" to "Swahili", "sv" to "Swedish", "tl" to "Tagalog", "ta" to "Tamil",
+    "te" to "Telugu", "th" to "Thai", "tr" to "Turkish", "uk" to "Ukrainian", "ur" to "Urdu",
+    "vi" to "Vietnamese", "cy" to "Welsh",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -167,7 +172,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Mo
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 )
                 HelperText(
-                    "Decides which models are suggested and how much audio is processed at once.",
+                    "Decides which models are suggested.",
                     Modifier.padding(horizontal = 16.dp),
                 )
                 Segmented(
