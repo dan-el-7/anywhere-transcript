@@ -90,7 +90,7 @@ object ModelCatalog {
     const val TRANSLATOR_REPO = "https://huggingface.co/dan-el-7/qwen3-1.7b-qnn/resolve/main"
 
     /** Hexagon archs whose translator package is published. */
-    private val TRANSLATOR_ARCHS = setOf("v79")
+    private val TRANSLATOR_ARCHS = setOf("v69", "v73", "v75", "v79", "v81")
 
     /**
      * Translator packages (Qwen3-1.7B fp16 on the NPU), one per Hexagon arch. Not speech models:

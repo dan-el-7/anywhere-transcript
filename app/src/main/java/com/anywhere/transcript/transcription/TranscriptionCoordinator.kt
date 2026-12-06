@@ -356,7 +356,6 @@ class TranscriptionCoordinator(
                 if (ctx != 0L) WhisperEngine.destroyContext(ctx)
             }
 
-            val processingMs = SystemClock.elapsedRealtime() - startedAt
             if (TranscriptionBus.cancelRequested) {
                 bus.update { it.copy(phase = JobPhase.CANCELLED) }
                 return
@@ -416,7 +415,7 @@ class TranscriptionCoordinator(
                 backend = backend?.name ?: "QNN",
                 language = s.language,
                 audioDurationMs = maxOf(audioMs, segments.lastOrNull()?.endMs ?: 0L),
-                processingMs = processingMs,
+                processingMs = SystemClock.elapsedRealtime() - startedAt, // includes translation
             )
 
             val historyId = historyDao.insert(
