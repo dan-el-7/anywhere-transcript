@@ -23,14 +23,15 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
 "$ADB" shell am force-stop com.anywhere.transcript
 "$ADB" shell am start -n com.anywhere.transcript/.MainActivity
 # tap bottom tabs by coordinate, then dump UI and grep text:
-"$ADB" shell input tap 790 2675   # Models tab (1264x2780 screen, pill nav)
+"$ADB" shell input tap 790 2575   # Models tab (1264x2780 screen, pill nav)
 "$ADB" shell uiautomator dump /sdcard/ui.xml
 "$ADB" shell "cat /sdcard/ui.xml" > .tmp/ui.xml
 # parse text="..." attributes with python (regex on <node> tags)
 ```
 
-- Current phone is 1264x2780. Pill-nav tab labels sit at y≈2675; the 4 tabs
-  split the pill evenly (≈ x 230 / 510 / 790 / 1070). Re-dump if unsure.
+- Current phone is 1264x2780. The pill nav is icon-only (no text; tabs carry
+  content-desc = tab name); icons center at y≈2575 and the 4 tabs split the pill
+  evenly (≈ x 230 / 510 / 790 / 1070). Re-dump if unsure.
 - Before any screencap/dump check `dumpsys window | grep mCurrentFocus` is the
   app — never capture or read other apps' screens (private chats etc.).
 - adb `/sdcard` paths from Git-Bash need `MSYS_NO_PATHCONV=1`.
@@ -89,7 +90,9 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
   stores specials as empty entries): SOT=50258, TRANSCRIBE=50360 (turbo),
   NOTIMESTAMPS=50364, langs from 50259. Wrong ids → fast but EMPTY output.
 
-- **Qwen3-ASR (since v0.2.20, best pick from v0.2.22)**: second NPU engine (`QwenAsrEngine`), model ids
+- **Qwen3-ASR (since v0.2.20, best pick from v0.2.22)**: second NPU engine (`QwenAsrEngine`;
+  prefill/decode native in `whisper-jni/htp/qwen_htp.cpp` with the KV cache in QNN
+  shared memory, Java-API fallback if that fails to start), model ids
   `qwen3asr-<arch>`, zips hosted at HF `dan-el-7/qwen3-asr-0.6b-qnn`, extracted
   to external `qwen/<arch>/` (a THIRD storage root — `diskUsageBytes()` sums it
   too). Routing is model-based like QNN Whisper (`ModelCatalog.isQwenPackage`;

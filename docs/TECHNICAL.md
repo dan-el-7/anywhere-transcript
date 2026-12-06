@@ -154,6 +154,12 @@ detokenizing), `qwen3asr.json`.
   language appends `language <Name><asr_text>` to the prompt.
 - Model selection prefers the Qwen package over Whisper Turbo when both are
   downloaded for this chip.
+- Prefill and decode run natively (`whisper-jni/htp/qwen_htp.cpp`, ORT C API).
+  The KV cache (~117 MB fp32) is allocated once in QNN HTP shared memory
+  (`enable_htp_shared_memory_allocator`) and bound with IoBinding, so a decode
+  step only writes the new K/V row instead of copying the whole cache into the
+  NPU. If native init fails, the Kotlin path in `QwenAsrEngine` does the same
+  work through the Java API, which is slower because it copies the cache on every run.
 
 ### Debugging
 

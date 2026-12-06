@@ -20,6 +20,7 @@ find_library(LOG_LIB log)
 add_library(whisper_htp SHARED
     htp/htp_whisper.cpp
     htp/whisper_mel.cpp
+    htp/qwen_htp.cpp
 )
 target_include_directories(whisper_htp PRIVATE htp/ort/include)
 if(ANDROID_ABI STREQUAL "arm64-v8a")

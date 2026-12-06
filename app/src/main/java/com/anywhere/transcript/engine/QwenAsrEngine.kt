@@ -30,8 +30,36 @@ import java.nio.channels.FileChannel
  * new tokens over 384 past slots and returns their K/V; decode takes one
  * token over 511 past slots and returns the argmax token + its K/V. The
  * host owns the cache, positions (RoPE cos/sin) and masks.
+ *
+ * Prefill + decode normally run natively (qwen_htp.cpp): the KV cache sits in
+ * QNN shared memory, bound once, so a step doesn't copy ~117 MB of cache into
+ * the NPU. If that can't start, the Java sessions below do the same work.
  */
 object QwenAsrEngine {
+
+    init {
+        System.loadLibrary("whisper_htp")
+    }
+
+    /** Gets the generated ids so far; returning false cancels the decode. */
+    fun interface PartialListener {
+        fun onPartial(ids: IntArray): Boolean
+    }
+
+    private external fun nativeInit(
+        libDir: String, prefillPath: String, decodePath: String,
+        layers: Int, kvHeads: Int, headDim: Int, ctx: Int, s: Int, hidden: Int,
+        cos: FloatArray, sin: FloatArray,
+    ): Long
+
+    private external fun nativeGenerate(
+        handle: Long, rows: FloatArray, n: Int, last: FloatArray,
+        embed: ByteBuffer, eos: IntArray, listener: PartialListener?,
+    ): IntArray?
+
+    private external fun nativeRelease(handle: Long)
+
+    private var nativeHandle = 0L
 
     private const val TAG = "QwenAsr"
     private const val NEG = -1e4f
@@ -98,7 +126,7 @@ object QwenAsrEngine {
         modelDir(context, arch).deleteRecursively()
     }
 
-    fun isInitialized(): Boolean = decode != null
+    fun isInitialized(): Boolean = encoder != null && (nativeHandle != 0L || decode != null)
 
     private fun options(context: Context): OrtSession.SessionOptions =
         OrtSession.SessionOptions().apply {
@@ -119,17 +147,13 @@ object QwenAsrEngine {
     /** Opens the three sessions. Synchronized: Record preload and a file job can race here. */
     @Synchronized
     fun initIfNeeded(context: Context, arch: String): Boolean {
-        if (decode != null) return true
+        if (isInitialized()) return true
         return try {
             val d = modelDir(context, arch)
             val c = Cfg(JSONObject(File(d, "qwen3asr.json").readText()))
             val e = OrtEnvironment.getEnvironment()
             val t0 = System.currentTimeMillis()
             encoder = e.createSession(File(d, "encoder.onnx").absolutePath, options(context))
-            prefill = e.createSession(File(d, "prefill.onnx").absolutePath, options(context))
-            decode = e.createSession(File(d, "decode.onnx").absolutePath, options(context))
-            prefillInputs = prefill!!.inputNames
-            Log.i(TAG, "sessions up in ${System.currentTimeMillis() - t0} ms")
 
             embed = RandomAccessFile(File(d, "embed_tokens.f16"), "r").use { f ->
                 f.channel.map(FileChannel.MapMode.READ_ONLY, 0, f.length())
@@ -147,9 +171,23 @@ object QwenAsrEngine {
                 cos[p * c.headDim + i] = cv; cos[p * c.headDim + i + half] = cv
                 sin[p * c.headDim + i] = sv; sin[p * c.headDim + i + half] = sv
             }
-            val slots = c.ctx - 1
-            kv = Array(2 * c.layers) { directFloats(c.kvHeads * slots * c.headDim) }
-            kvPast = Array(2 * c.layers) { directFloats(c.kvHeads * (c.ctx - c.s) * c.headDim) }
+            nativeHandle = runCatching {
+                nativeInit(
+                    context.applicationInfo.nativeLibraryDir,
+                    File(d, "prefill.onnx").absolutePath, File(d, "decode.onnx").absolutePath,
+                    c.layers, c.kvHeads, c.headDim, c.ctx, c.s, c.hidden, cos, sin,
+                )
+            }.onFailure { Log.e(TAG, "native decoder unavailable", it) }.getOrDefault(0L)
+            if (nativeHandle == 0L) {
+                Log.w(TAG, "falling back to the Java decoder (copies the KV cache every step)")
+                prefill = e.createSession(File(d, "prefill.onnx").absolutePath, options(context))
+                decode = e.createSession(File(d, "decode.onnx").absolutePath, options(context))
+                prefillInputs = prefill!!.inputNames
+                val slots = c.ctx - 1
+                kv = Array(2 * c.layers) { directFloats(c.kvHeads * slots * c.headDim) }
+                kvPast = Array(2 * c.layers) { directFloats(c.kvHeads * (c.ctx - c.s) * c.headDim) }
+            }
+            Log.i(TAG, "sessions up in ${System.currentTimeMillis() - t0} ms (${if (nativeHandle != 0L) "native" else "java"} decoder)")
             cfg = c
             env = e
             if (!HtpWhisper.nativeMelInit(melFilters(context).absolutePath, 128)) error("mel init failed")
@@ -180,6 +218,7 @@ object QwenAsrEngine {
     @Synchronized
     fun release() {
         listOf(decode, prefill, encoder).forEach { runCatching { it?.close() } }
+        if (nativeHandle != 0L) { nativeRelease(nativeHandle); nativeHandle = 0L }
         decode = null; prefill = null; encoder = null
         cfg = null; embed = null
         kv = emptyArray(); kvPast = emptyArray()
@@ -269,6 +308,33 @@ object QwenAsrEngine {
         val n = rows.size
         val slots = c.ctx - 1
         require(n < slots - 8) { "audio window too long for the decoder context ($n tokens)" }
+
+        if (nativeHandle != 0L) {
+            val flat = FloatArray((n - 1) * c.hidden)
+            for (i in 0 until n - 1) System.arraycopy(rows[i], 0, flat, i * c.hidden, c.hidden)
+            val lead = forced?.toList() ?: emptyList()
+            var lastPartial = ""
+            val ids = nativeGenerate(nativeHandle, flat, n - 1, rows[n - 1], embed!!, c.eos.toIntArray(), PartialListener { part ->
+                if (isCancelled()) return@PartialListener false
+                transcriptOf(lead + part.toList(), c.asrText).takeIf { it.isNotEmpty() && it != lastPartial }?.let {
+                    lastPartial = it
+                    onPartialText(it)
+                }
+                true
+            })
+            if (ids == null) {
+                if (isCancelled()) return ""
+                throw IllegalStateException("Qwen NPU decode failed")
+            }
+            val all = lead + ids.toList()
+            val text = transcriptOf(all, c.asrText)
+            Log.i(
+                TAG,
+                "window ${samples / 16000f}s: enc ${tEnc - t0} ms, decoder ${System.currentTimeMillis() - tEnc} ms " +
+                    "($n prompt tok, ${ids.size} new), lang=${detok(all.takeWhile { it != c.asrText })}",
+            )
+            return text
+        }
 
         // ---- prefill all but the last prompt token ----
         val p = c.ctx - c.s
