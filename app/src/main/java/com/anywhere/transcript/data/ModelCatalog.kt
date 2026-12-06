@@ -26,8 +26,10 @@ data class ModelInfo(
     val label: String = labelOverride ?: if (explicitUrl != null) {
         file.removeSuffix(".bin").removePrefix("ggml-").replaceFirstChar { it.uppercase() }
     } else buildString {
-        val base = id.substringBefore("-").replaceFirstChar { it.uppercase() }
+        // "tiny.en-q8_0" → "Tiny English · q8_0" (not "Tiny.en · q8_0 · EN")
+        val base = id.substringBefore("-").removeSuffix(".en").replaceFirstChar { it.uppercase() }
         append(base)
+        if (!multilingual) append(" English")
         if (id.contains("large-v3-turbo")) {
             clear()
             append("Large-v3 Turbo")
@@ -42,7 +44,6 @@ data class ModelInfo(
             else -> null
         }
         if (quant != null) append(" · ").append(quant)
-        if (!multilingual) append(" · EN")
     }
 }
 

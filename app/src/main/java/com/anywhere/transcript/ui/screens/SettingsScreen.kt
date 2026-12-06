@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
@@ -19,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,54 +78,17 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Mo
                 .fillMaxSize()
                 .padding(pad)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            SectionCard("Device tier") {
-                RadioRow("Auto (detected from RAM)", settings.tierOverride == "auto") { vm.setTierOverride("auto") }
-                RadioRow("Low-end · 4 GB", settings.tierOverride == "LOW") { vm.setTierOverride("LOW") }
-                RadioRow("Mid-range · 8 GB", settings.tierOverride == "MID") { vm.setTierOverride("MID") }
-                RadioRow("Flagship · 16 GB", settings.tierOverride == "FLAGSHIP") { vm.setTierOverride("FLAGSHIP") }
-                HelperText("Controls which models are recommended and how much audio is processed per window.")
-            }
-
-            SectionCard("Compute backend") {
-                val hexArch = remember { Hexagon.deviceArch() }
-                val npuPresent = hexArch != null
-
-                RadioRow("Auto — GPU when available, else CPU", settings.backendPref == "auto") { vm.setBackendPref("auto") }
-                RadioRow("QNN — Whisper Turbo fp16 on NPU (needs model files)", settings.backendPref == "qnn") {
-                    if (npuPresent) vm.setBackendPref("qnn") else showBackendWarning = true
-                }
-                RadioRow("GPU — OpenCL (Adreno) / Vulkan", settings.backendPref == "gpu") { vm.setBackendPref("gpu") }
-                RadioRow("CPU", settings.backendPref == "cpu") { vm.setBackendPref("cpu") }
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Hide incompatible models", style = MaterialTheme.typography.bodyLarge)
-                        HelperText("Hides NPU packages built for other chips (on by default).")
-                    }
-                    Switch(
-                        checked = settings.hideIncompatibleModels,
-                        onCheckedChange = { vm.setHideIncompatibleModels(it) },
-                    )
-                }
-                HelperText(
-                    "QNN uses Qualcomm AI Hub context binaries (~2GB, files/qnn) — the only way " +
-                        "to run on the NPU. QNN falls back automatically if unavailable.",
-                )
-            }
-
-            SectionCard("Language") {
+            SectionCard("Transcription") {
                 var expanded by remember { mutableStateOf(false) }
                 val current = WHISPER_LANGUAGES.firstOrNull { it.first == settings.language }
                     ?: WHISPER_LANGUAGES.first()
                 Box {
-                    TextButton(onClick = { expanded = true }) { Text(current.second) }
+                    SettingRow("Language", "Spoken language of your audio", onClick = { expanded = true }) {
+                        Text(current.second, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
                     androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         WHISPER_LANGUAGES.forEach { (code, name) ->
                             androidx.compose.material3.DropdownMenuItem(
@@ -136,59 +101,93 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Mo
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                SettingRow(
+                    "Translate to English",
+                    "Needs a multilingual model",
+                    onClick = { vm.setTranslate(!settings.translateToEnglish) },
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Translate to English", style = MaterialTheme.typography.bodyLarge)
-                        HelperText("Requires a multilingual model.")
-                    }
                     Switch(checked = settings.translateToEnglish, onCheckedChange = { vm.setTranslate(it) })
                 }
             }
 
+            SectionCard("Engine") {
+                val npuPresent = remember { Hexagon.deviceArch() != null }
+                RadioRow("Auto", "Picks the engine that fits the model", settings.backendPref == "auto") { vm.setBackendPref("auto") }
+                RadioRow("NPU", "Whisper Turbo on the Snapdragon NPU. Fastest.", settings.backendPref == "qnn") {
+                    if (npuPresent) vm.setBackendPref("qnn") else showBackendWarning = true
+                }
+                RadioRow("GPU", "OpenCL on Adreno. Some phones don't like it.", settings.backendPref == "gpu") { vm.setBackendPref("gpu") }
+                RadioRow("CPU", "Slowest, but works on every phone", settings.backendPref == "cpu") { vm.setBackendPref("cpu") }
+                HelperText(
+                    "If the chosen engine can't start, the app falls back to the CPU on its own.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+
             SectionCard("Auto-export") {
                 val folder = com.anywhere.transcript.data.TranscriptExporter.folderLabel(settings.autoExportUri)
-                HelperText(
-                    "Save every finished transcript as a file in a folder you pick, named after the " +
-                        "audio. Handy with Syncthing or any synced folder.",
-                )
-                if (folder == null) {
-                    TextButton(onClick = { folderPicker.launch(null) }) { Text("Choose folder…") }
-                } else {
-                    Text("Saving to: $folder", style = MaterialTheme.typography.bodyLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { folderPicker.launch(null) }) { Text("Change folder") }
-                        TextButton(onClick = { vm.setAutoExportFolder(null) }) { Text("Turn off") }
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                SettingRow(
+                    "Save to a folder",
+                    folder ?: "Every finished transcript lands in a folder you pick",
+                    onClick = { folderPicker.launch(null) },
+                ) {
+                    Switch(
+                        checked = folder != null,
+                        onCheckedChange = { on -> if (on) folderPicker.launch(null) else vm.setAutoExportFolder(null) },
+                    )
+                }
+                if (folder != null) {
                     com.anywhere.transcript.transcription.ExportFormat.entries.forEach { f ->
-                        RadioRow(f.label, settings.exportFormat == f.key) { vm.setExportFormat(f.key) }
+                        RadioRow(f.label, null, settings.exportFormat == f.key) { vm.setExportFormat(f.key) }
                     }
                 }
             }
 
             SectionCard("Appearance") {
-                RadioRow("Follow system", settings.themeMode == "system") { vm.setThemeMode("system") }
-                RadioRow("Light", settings.themeMode == "light") { vm.setThemeMode("light") }
-                RadioRow("Dark", settings.themeMode == "dark") { vm.setThemeMode("dark") }
+                Segmented(
+                    options = listOf("system" to "System", "light" to "Light", "dark" to "Dark"),
+                    selected = settings.themeMode,
+                    onSelect = { vm.setThemeMode(it) },
+                )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    SettingRow(
+                        "Dynamic color",
+                        "Colors from your wallpaper",
+                        onClick = { vm.setDynamicColor(!settings.dynamicColor) },
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Dynamic color", style = MaterialTheme.typography.bodyLarge)
-                            HelperText("Use colors from your wallpaper (Material You).")
-                        }
                         Switch(checked = settings.dynamicColor, onCheckedChange = { vm.setDynamicColor(it) })
                     }
                 }
             }
+
+            SectionCard("Advanced") {
+                Text(
+                    "Phone class",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                )
+                HelperText(
+                    "Decides which models are suggested and how much audio is processed at once.",
+                    Modifier.padding(horizontal = 16.dp),
+                )
+                Segmented(
+                    options = listOf("auto" to "Auto", "LOW" to "4 GB", "MID" to "8 GB", "FLAGSHIP" to "16 GB"),
+                    selected = settings.tierOverride,
+                    onSelect = { vm.setTierOverride(it) },
+                )
+                SettingRow(
+                    "Hide other chips' NPU packages",
+                    "They can't run on this phone",
+                    onClick = { vm.setHideIncompatibleModels(!settings.hideIncompatibleModels) },
+                ) {
+                    Switch(
+                        checked = settings.hideIncompatibleModels,
+                        onCheckedChange = { vm.setHideIncompatibleModels(it) },
+                    )
+                }
+            }
+
+            androidx.compose.foundation.layout.Spacer(Modifier.padding(bottom = 16.dp))
         }
     }
 
@@ -213,28 +212,73 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Mo
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.anywhere.transcript.ui.components.SectionLabel(title)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = androidx.compose.material3.CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
+        ) {
+            Column(Modifier.padding(vertical = 8.dp)) { content() }
+        }
+    }
+}
+
+/** Title + subtitle on the left, a control on the right; the whole row is tappable. */
+@Composable
+private fun SettingRow(title: String, subtitle: String?, onClick: () -> Unit, trailing: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) HelperText(subtitle)
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun RadioRow(label: String, subtitle: String?, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.padding(start = 16.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) HelperText(subtitle)
         }
     }
 }
 
 @Composable
-private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
+private fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    androidx.compose.material3.SingleChoiceSegmentedButtonRow(
+        Modifier
             .fillMaxWidth()
-            .selectable(selected = selected, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        RadioButton(selected = selected, onClick = null)
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 8.dp))
+        options.forEachIndexed { i, (key, label) ->
+            SegmentedButton(
+                selected = selected == key,
+                onClick = { onSelect(key) },
+                shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, options.size),
+                label = { Text(label, maxLines = 1) },
+            )
+        }
     }
 }
 
 @Composable
-private fun HelperText(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun HelperText(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }

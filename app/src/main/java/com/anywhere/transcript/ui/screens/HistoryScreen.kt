@@ -78,13 +78,20 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 EmptyHistory()
             } else {
                 if (history.size > 3) {
-                    OutlinedTextField(
+                    androidx.compose.material3.TextField(
                         value = query,
                         onValueChange = { query = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                         singleLine = true,
+                        shape = MaterialTheme.shapes.extraLarge,
+                        colors = androidx.compose.material3.TextFieldDefaults.colors(
+                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ),
                         placeholder = { Text("Search transcripts") },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
@@ -105,16 +112,16 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(filtered, key = { it.id }) { entry ->
-                        HistoryCard(
-                            entry = entry,
-                            onOpen = { detailId = entry.id },
-                            onCopy = { vm.copyToClipboard(entry.text) },
-                            onDelete = { vm.deleteHistory(entry) },
-                        )
+                    filtered.groupBy { dayLabel(it.createdAt) }.forEach { (day, entries) ->
+                        item(key = "day-$day") {
+                            com.anywhere.transcript.ui.components.SectionLabel(day)
+                        }
+                        items(entries, key = { it.id }) { entry ->
+                            HistoryCard(entry = entry, onOpen = { detailId = entry.id })
+                        }
                     }
                     item { Spacer(Modifier.height(32.dp)) }
                 }
@@ -163,14 +170,29 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                             style = MaterialTheme.typography.bodyLarge,
                         )
                     }
-                    com.anywhere.transcript.ui.components.SaveAsButton(
-                        fileName = entry.fileName,
-                        text = entry.text,
-                        segments = segments,
-                        audioDurationMs = entry.audioDurationMs,
-                        onSave = { uri, content -> vm.saveTranscript(uri, content) },
-                        outlined = false,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        com.anywhere.transcript.ui.components.SaveAsButton(
+                            fileName = entry.fileName,
+                            text = entry.text,
+                            segments = segments,
+                            audioDurationMs = entry.audioDurationMs,
+                            onSave = { uri, content -> vm.saveTranscript(uri, content) },
+                            outlined = false,
+                        )
+                        TextButton(
+                            onClick = {
+                                detailId = null
+                                vm.deleteHistory(entry)
+                            },
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
+                        ) { Text("Delete") }
+                    }
                 }
             },
             confirmButton = {
@@ -204,49 +226,58 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+/** "Today", "Yesterday", or the date. */
+private fun dayLabel(ms: Long): String {
+    val cal = java.util.Calendar.getInstance()
+    fun key(c: java.util.Calendar) = c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR)
+    val today = key(cal)
+    cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+    val yesterday = key(cal)
+    cal.timeInMillis = ms
+    return when (key(cal)) {
+        today -> "Today"
+        yesterday -> "Yesterday"
+        else -> java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(ms))
+    }
+}
+
 @Composable
-private fun HistoryCard(
-    entry: HistoryEntry,
-    onOpen: () -> Unit,
-    onCopy: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth(), onClick = onOpen) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        entry.fileName,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${Format.stamp(entry.createdAt)} · ${Format.duration(entry.audioDurationMs)} · ${entry.modelLabel}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Row {
-                    IconButton(onClick = onCopy) {
-                        Icon(painterResource(R.drawable.ic_copy), contentDescription = "Copy transcript")
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete transcript")
-                    }
-                }
+private fun HistoryCard(entry: HistoryEntry, onOpen: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onOpen,
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    entry.fileName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    Format.duration(entry.audioDurationMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
             }
             Text(
-                entry.text.ifBlank { "(No speech detected)" },
+                entry.text.ifBlank { "No speech detected" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${Format.stamp(entry.createdAt)} · ${entry.modelLabel}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -262,11 +293,7 @@ private fun EmptyHistory() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_history),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        com.anywhere.transcript.ui.components.IconBadge(R.drawable.ic_history, size = 88.dp)
         Spacer(Modifier.height(16.dp))
         Text("No transcripts yet", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
@@ -274,6 +301,7 @@ private fun EmptyHistory() {
             "Transcribe a file or a recording and it will show up here.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }

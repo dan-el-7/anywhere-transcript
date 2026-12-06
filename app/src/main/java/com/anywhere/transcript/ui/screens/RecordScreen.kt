@@ -37,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -91,58 +93,24 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // status / error card
             when {
                 rec.error != null -> ErrorCard(rec.error!!, rec.modelMissing, onGoToModels = { vm.goToModels.value = true })
-                rec.recording -> LiveCard(rec)
-                rec.preloading -> PreloadCard()
-                micDenied && !hasMic() -> MicDeniedCard()
-                else -> IdleCard(vm)
+                micDenied && !hasMic() && !rec.recording -> MicDeniedCard()
             }
 
-            // main control
-            if (rec.recording) {
-                Button(
-                    onClick = { vm.stopRecording() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) {
-                    Text("Stop & transcribe", style = MaterialTheme.typography.titleMedium)
-                }
-            } else if (rec.preloading) {
-                Button(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp),
-                    shape = MaterialTheme.shapes.extraLarge,
-                ) {
-                    Text("Preparing model…", style = MaterialTheme.typography.titleMedium)
-                }
-            } else if (!finalPassRunning) {
-                Button(
-                    onClick = {
-                        if (hasMic()) vm.startRecording() else permLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp),
-                    shape = MaterialTheme.shapes.extraLarge,
-                ) {
-                    Icon(painterResource(R.drawable.ic_mic), contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        if (takeUi?.phase == JobPhase.DONE) "Record another" else "Start recording",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
+            if (!finalPassRunning) {
+                RecordHero(
+                    rec = rec,
+                    again = takeUi?.phase == JobPhase.DONE,
+                    onStart = { if (hasMic()) vm.startRecording() else permLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                    onStop = { vm.stopRecording() },
+                )
+            }
+            if (!rec.recording && !rec.preloading && !finalPassRunning && takeUi?.phase != JobPhase.DONE) {
+                com.anywhere.transcript.ui.components.EngineRow(
+                    com.anywhere.transcript.ui.components.rememberEngineSummary(vm),
+                    onClick = { vm.goToModels.value = true },
+                )
             }
 
             // live text (during recording) / final result note (after)
@@ -245,93 +213,102 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Centre of the Record tab: one big round button (mic / stop), the timer
+ * while recording, and a single line saying what happens next.
+ */
 @Composable
-private fun IdleCard(vm: AppViewModel) {
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    val hexArch = androidx.compose.runtime.remember { com.anywhere.transcript.data.Hexagon.deviceArch() }
-    val qnnReady = hexArch != null && com.anywhere.transcript.engine.QnnWhisperEngine.modelsReady(
-        LocalContext.current, hexArch,
-    )
-    val engineLabel = when {
-        settings.backendPref == "qnn" || settings.modelId?.startsWith("qnn-turbo") == true ->
-            if (qnnReady) "QNN · Turbo fp16 (Hexagon NPU)" else "QNN package not downloaded yet"
-        else -> null // whisper.cpp path: same routing as the Transcribe tab
-    }
-
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Live transcription", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Speak and watch text appear on-device while you talk. " +
-                    "When you stop, the whole take is transcribed again with full context " +
-                    "and saved to History.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (engineLabel != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Engine",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(engineLabel, style = MaterialTheme.typography.bodyLarge)
+private fun RecordHero(
+    rec: com.anywhere.transcript.transcription.RecordUiState,
+    again: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 40.dp, bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // status line above the button
+        Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) {
+            when {
+                rec.recording -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "rec")
+                        val alpha by pulse.animateFloat(
+                            initialValue = 1f,
+                            targetValue = 0.25f,
+                            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                androidx.compose.animation.core.tween(700),
+                                androidx.compose.animation.core.RepeatMode.Reverse,
+                            ),
+                            label = "recAlpha",
+                        )
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .alpha(alpha)
+                                .background(MaterialTheme.colorScheme.error, CircleShape),
+                        )
+                        Text("Recording", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                    }
+                    Text(Format.duration(rec.elapsedMs), style = MaterialTheme.typography.displaySmall)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreloadCard() {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Preparing model…", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Loading the engine into memory before capture starts, so live text " +
-                    "keeps up with your speech from the first word.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LiveCard(rec: com.anywhere.transcript.transcription.RecordUiState) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "rec")
-                val alpha by pulse.animateFloat(
-                    initialValue = 1f,
-                    targetValue = 0.25f,
-                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                        androidx.compose.animation.core.tween(700),
-                        androidx.compose.animation.core.RepeatMode.Reverse,
-                    ),
-                    label = "recAlpha",
-                )
-                androidx.compose.foundation.layout.Box(
-                    Modifier
-                        .size(14.dp)
-                        .alpha(alpha)
-                        .background(MaterialTheme.colorScheme.error, androidx.compose.foundation.shape.CircleShape),
-                )
-                Text("Recording…", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
-            }
-            Text(
-                Format.duration(rec.elapsedMs),
-                style = MaterialTheme.typography.displaySmall,
-            )
-            if (rec.liveText.isBlank()) {
-                Text(
-                    "Listening — live text appears every few seconds…",
-                    style = MaterialTheme.typography.bodySmall,
+                rec.preloading -> Text(
+                    "Getting the model ready…",
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                else -> Text(
+                    if (again) "Record another take" else "Tap to start recording",
+                    style = MaterialTheme.typography.titleLarge,
+                )
             }
         }
+
+        Box(contentAlignment = Alignment.Center) {
+            if (rec.preloading) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(128.dp),
+                    strokeWidth = 4.dp,
+                )
+            }
+            androidx.compose.material3.FilledIconButton(
+                onClick = if (rec.recording) onStop else onStart,
+                enabled = !rec.preloading,
+                modifier = Modifier.size(112.dp),
+                shape = CircleShape,
+                colors = if (rec.recording) {
+                    androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    )
+                } else {
+                    androidx.compose.material3.IconButtonDefaults.filledIconButtonColors()
+                },
+            ) {
+                Icon(
+                    painterResource(if (rec.recording) R.drawable.ic_stop else R.drawable.ic_mic),
+                    contentDescription = if (rec.recording) "Stop and transcribe" else "Start recording",
+                    modifier = Modifier.size(44.dp),
+                )
+            }
+        }
+
+        Text(
+            when {
+                rec.recording && rec.liveText.isBlank() -> "Listening. Text shows up every few seconds."
+                rec.recording -> "Tap stop to finish and polish the transcript."
+                rec.preloading -> "Loading it first, so live text keeps up from the first word."
+                else -> "Text appears live while you talk. When you stop, the whole take is transcribed again and saved to History."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        )
     }
 }
 

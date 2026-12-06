@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -124,115 +125,48 @@ fun TranscribeScreen(
 
 @Composable
 private fun IdleContent(vm: AppViewModel, onGoToModels: () -> Unit, onPick: () -> Unit) {
-    val ctx = LocalContext.current
-    val tier by vm.effectiveTier.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    val modelStates by vm.modelStates.collectAsStateWithLifecycle()
-    val selected = remember(settings.modelId, tier, modelStates) { vm.selectedModel() }
-    val backends = remember { vm.backends }
+    val summary = com.anywhere.transcript.ui.components.rememberEngineSummary(vm)
 
-    val gpu = backends.firstOrNull { it.isGpu && !it.name.startsWith("HTP") && !it.name.contains("Hexagon", true) }
-    // QNN availability = known Hexagon arch (SoC check), NOT whisper.cpp backend
-    // detection: listBackends HTP reporting died with the deleted skels, and was
-    // OEM-gated anyway. The QNN engine brings its own runtime.
-    val hexArch = remember { com.anywhere.transcript.data.Hexagon.deviceArch() }
-    // file-system check: only redo it when download states change
-    val qnnReady = remember(modelStates) {
-        com.anywhere.transcript.engine.QnnWhisperEngine.modelsReady(ctx, hexArch ?: "v79")
-    }
-
-    val backendLabel = when {
-        selected == null -> "No model yet — download one in the Models tab"
-        // QNN packages only run on the QNN engine, whatever the preference says
-        selected.id.startsWith("qnn-turbo") -> when {
-            hexArch == null -> "QNN unavailable on this device → pick a ggml model"
-            qnnReady -> "QNN · Turbo fp16 (Hexagon NPU)"
-            else -> "QNN package not downloaded yet"
-        }
-        settings.backendPref == "qnn" -> when {
-            hexArch == null -> "QNN unavailable on this device → CPU"
-            qnnReady -> "QNN · Turbo fp16 (Hexagon NPU)"
-            else -> "QNN needs the NPU Turbo model (Models tab)"
-        }
-        settings.backendPref == "gpu" ->
-            if (gpu != null) "GPU (${gpu.name})" else "No GPU driver → CPU"
-        settings.backendPref == "cpu" -> "CPU (forced)"
-        else -> when {
-            // Direct HTP dispatch is not advertised: per Qualcomm the HTP runs
-            // quantized/precompiled graphs only and app DSP sessions are
-            // OEM-gated, so Auto promises CPU or GPU; the NPU is used via QNN.
-            gpu != null -> "Auto · ${gpu.name} GPU"
-            else -> "Auto · CPU"
-        }
-    }
-
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Ready to transcribe", style = MaterialTheme.typography.titleLarge)
-            SetupRow("Device tier", tier.label)
-            SetupRow("Model", selected?.let { "${it.label} · ${Format.bytes(it.sizeBytes)}" } ?: "None — pick one in Models")
-            SetupRow("Engine", backendLabel)
-            if (selected != null && !backendLabel.contains("NPU") && !backendLabel.contains("GPU") && selected.sizeBytes > 400L * 1024 * 1024) {
-                Text(
-                    "Running a large model on CPU is slow. For everyday clips, small-q8_0 (Models tab) is several times faster with slightly lower accuracy.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            TextButton(onClick = onGoToModels) { Text("Change model") }
-        }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 32.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        com.anywhere.transcript.ui.components.IconBadge(com.anywhere.transcript.R.drawable.ic_wave, size = 96.dp)
+        Spacer(Modifier.height(4.dp))
+        Text("Turn speech into text", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(
+            "Pick a recording, or share one from any app. It never leaves your phone.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
     }
 
     Button(
         onClick = onPick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp),
-        shape = MaterialTheme.shapes.extraLarge,
+            .height(56.dp),
     ) {
-        Text("Choose an audio file", style = MaterialTheme.typography.titleMedium)
+        Icon(painterResource(com.anywhere.transcript.R.drawable.ic_pick), contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text("Choose a file", style = MaterialTheme.typography.titleMedium)
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Tip", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.anywhere.transcript.ui.components.EngineRow(summary, onClick = onGoToModels)
+        if (summary.slowHint) {
             Text(
-                "Share audio from any app — voice memos, messengers, recordings — and pick “Anywhere Transcript”. " +
-                    "Everything runs offline on this device.",
-                style = MaterialTheme.typography.bodyMedium,
+                "Large models are slow on the CPU. Small · q8_0 is several times faster.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
-    }
-
-    Text(
-        remember { vm.engineInfo },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-private fun SetupRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(96.dp),
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 
@@ -317,28 +251,31 @@ private fun ResultContent(vm: AppViewModel) {
         }
     }
 
-    SelectionContainer {
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                displayText.ifBlank { "No speech was detected in this file." },
-                modifier = Modifier.padding(20.dp),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (displayText.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.onSurface,
-            )
-        }
+    // header: what this is, at a glance
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            result.fileName,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+        Text(
+            listOf(
+                Format.duration(result.audioDurationMs),
+                "$wordCount words",
+                "done in ${Format.duration(result.processingMs)}",
+            ).joinToString("  ·  "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "${result.modelLabel} · ${result.backend}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Timestamps", style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = showTimestamps, onCheckedChange = { showTimestamps = it })
-    }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(
             onClick = {
                 vm.copyToClipboard(displayText)
@@ -347,24 +284,67 @@ private fun ResultContent(vm: AppViewModel) {
             enabled = displayText.isNotBlank(),
             modifier = Modifier.weight(1f),
         ) {
-            Text(if (copied) "Copied ✓" else "Copy")
+            Icon(
+                painterResource(if (copied) com.anywhere.transcript.R.drawable.ic_check else com.anywhere.transcript.R.drawable.ic_copy),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(if (copied) "Copied" else "Copy")
         }
-        OutlinedButton(
+        androidx.compose.material3.FilledTonalButton(
             onClick = { vm.shareText(displayText) },
             enabled = displayText.isNotBlank(),
             modifier = Modifier.weight(1f),
         ) {
+            Icon(painterResource(com.anywhere.transcript.R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
             Text("Share")
         }
     }
-    com.anywhere.transcript.ui.components.SaveAsButton(
-        fileName = result.fileName,
-        text = result.text,
-        segments = result.segments,
-        audioDurationMs = result.audioDurationMs,
-        onSave = { uri, content -> vm.saveTranscript(uri, content) },
+
+    Row(
         modifier = Modifier.fillMaxWidth(),
-    )
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (result.segments.isNotEmpty()) {
+            androidx.compose.material3.FilterChip(
+                selected = showTimestamps,
+                onClick = { showTimestamps = !showTimestamps },
+                label = { Text("Timestamps") },
+                leadingIcon = if (showTimestamps) {
+                    { Icon(painterResource(com.anywhere.transcript.R.drawable.ic_check), null, Modifier.size(18.dp)) }
+                } else null,
+            )
+        } else {
+            Spacer(Modifier.width(1.dp))
+        }
+        com.anywhere.transcript.ui.components.SaveAsButton(
+            fileName = result.fileName,
+            text = result.text,
+            segments = result.segments,
+            audioDurationMs = result.audioDurationMs,
+            onSave = { uri, content -> vm.saveTranscript(uri, content) },
+            outlined = false,
+        )
+    }
+
+    SelectionContainer {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            Text(
+                displayText.ifBlank { "No speech was detected in this file." },
+                modifier = Modifier.padding(20.dp),
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.1f),
+                color = if (displayText.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+
     when {
         ui.exportedAs != null -> Text(
             "Auto-exported as ${ui.exportedAs}",
@@ -378,34 +358,8 @@ private fun ResultContent(vm: AppViewModel) {
         )
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ResultMeta("File", result.fileName)
-            ResultMeta("Model", "${result.modelLabel} · ${result.backend}")
-            ResultMeta("Audio", Format.duration(result.audioDurationMs))
-            ResultMeta("Processing", Format.duration(result.processingMs))
-            ResultMeta("Words", wordCount.toString())
-        }
-    }
-
-    TextButton(onClick = { vm.dismissResult() }, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { vm.dismissResult() }, modifier = Modifier.fillMaxWidth()) {
         Text("Transcribe another file")
-    }
-}
-
-@Composable
-private fun ResultMeta(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            value,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.End,
-            modifier = Modifier.padding(start = 24.dp),
-        )
     }
 }
 
