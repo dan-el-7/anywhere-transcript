@@ -19,6 +19,8 @@ data class QueueItem(
     val jobId: Long? = null,
     val error: String? = null,
     val words: Int = 0,
+    /** History entry the finished transcript was saved as, to reopen it from the queue. */
+    val historyId: Long? = null,
 ) {
     val finished: Boolean get() = status == QueueStatus.DONE || status == QueueStatus.FAILED || status == QueueStatus.CANCELLED
     val androidUri: Uri get() = uri as Uri
@@ -60,8 +62,8 @@ class TranscriptionQueueState {
     fun requeue(itemId: Long) = edit(itemId) { it.copy(status = QueueStatus.PENDING, jobId = null) }
 
     @Synchronized
-    fun finish(itemId: Long, status: QueueStatus, error: String? = null, words: Int = 0) =
-        edit(itemId) { it.copy(status = status, error = error, words = words) }
+    fun finish(itemId: Long, status: QueueStatus, error: String? = null, words: Int = 0, historyId: Long? = null) =
+        edit(itemId) { it.copy(status = status, error = error, words = words, historyId = historyId) }
 
     /** Drops a file that hasn't started yet. */
     @Synchronized

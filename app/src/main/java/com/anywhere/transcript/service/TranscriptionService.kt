@@ -90,6 +90,7 @@ class TranscriptionService : Service() {
                                 },
                                 error = st.error.takeIf { st.phase == JobPhase.ERROR },
                                 words = st.result?.text?.split(Regex("\\s+"))?.count { it.isNotBlank() } ?: 0,
+                                historyId = st.result?.historyId,
                             )
                         }
                         // a missing model fails every file the same way: stop the batch

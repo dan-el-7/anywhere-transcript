@@ -19,6 +19,8 @@ data class TranscriptResult(
     val language: String,
     val audioDurationMs: Long,
     val processingMs: Long,
+    /** Row id of the History entry this result was saved as (null until saved). */
+    val historyId: Long? = null,
 )
 
 data class TranscriptionUiState(

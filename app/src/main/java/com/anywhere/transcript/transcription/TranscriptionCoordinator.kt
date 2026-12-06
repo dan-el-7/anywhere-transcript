@@ -312,7 +312,7 @@ class TranscriptionCoordinator(
             }
             Log.i(TAG, "done: segments=${segments.size} chars=${text.length} audioMs=$audioMs")
 
-            val result = TranscriptResult(
+            val unsaved = TranscriptResult(
                 text = text.toString().trim(),
                 segments = segments.toList(),
                 fileName = displayName,
@@ -324,20 +324,21 @@ class TranscriptionCoordinator(
                 processingMs = processingMs,
             )
 
-            historyDao.insert(
+            val historyId = historyDao.insert(
                 HistoryEntry(
-                    fileName = result.fileName,
-                    text = result.text,
-                    language = result.language,
-                    modelId = result.modelId,
-                    modelLabel = result.modelLabel,
-                    backend = result.backend,
-                    audioDurationMs = result.audioDurationMs,
-                    processingMs = result.processingMs,
+                    fileName = unsaved.fileName,
+                    text = unsaved.text,
+                    language = unsaved.language,
+                    modelId = unsaved.modelId,
+                    modelLabel = unsaved.modelLabel,
+                    backend = unsaved.backend,
+                    audioDurationMs = unsaved.audioDurationMs,
+                    processingMs = unsaved.processingMs,
                     createdAt = System.currentTimeMillis(),
-                    segmentsJson = TranscriptFormat.encodeSegments(result.segments),
+                    segmentsJson = TranscriptFormat.encodeSegments(unsaved.segments),
                 ),
             )
+            val result = unsaved.copy(historyId = historyId)
             // Auto-export (Settings): drop a .txt/.srt next to the user's
             // other files, e.g. a Syncthing folder. Never fails the job.
             val exportedAs = s.autoExportUri?.let { tree ->

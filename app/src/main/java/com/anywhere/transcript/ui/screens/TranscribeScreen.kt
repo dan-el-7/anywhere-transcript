@@ -101,6 +101,8 @@ fun TranscribeScreen(
         }
     }
 
+    val finished = ui.phase == JobPhase.DONE || ui.phase == JobPhase.ERROR || ui.phase == JobPhase.CANCELLED
+    androidx.activity.compose.BackHandler(enabled = finished) { vm.dismissResult() }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -110,8 +112,17 @@ fun TranscribeScreen(
             com.anywhere.transcript.ui.components.ExpressiveTopBar(
                 title = "Transcribe",
                 scrollBehavior = scroll,
+                // finished / failed / cancelled: an X back to the start screen,
+                // so nobody has to scroll past a long transcript to leave
+                navigationIcon = {
+                    if (finished) {
+                        IconButton(onClick = { vm.dismissResult() }, shapes = IconButtonDefaults.shapes()) {
+                            Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), contentDescription = "Close")
+                        }
+                    }
+                },
                 actions = {
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(onClick = onOpenSettings, shapes = IconButtonDefaults.shapes()) {
                         Icon(painterResource(com.anywhere.transcript.R.drawable.ic_settings), contentDescription = "Settings")
                     }
                 },
@@ -253,7 +264,9 @@ private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transc
         }
     }
 
-    if (queue.size > 1) QueueCard(queue, onRemove = vm::removeFromQueue)
+    var peekId by remember { mutableStateOf<Long?>(null) }
+    if (queue.size > 1) QueueCard(queue, onRemove = vm::removeFromQueue, onOpen = { peekId = it })
+    peekId?.let { id -> FinishedTranscriptDialog(vm, id) { peekId = null } }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { vm.cancel() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
@@ -275,6 +288,8 @@ private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transc
 private fun QueueCard(
     queue: List<com.anywhere.transcript.transcription.QueueItem>,
     onRemove: (Long) -> Unit,
+    selectedHistoryId: Long? = null,
+    onOpen: (historyId: Long) -> Unit,
 ) {
     val done = queue.count { it.finished }
     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -282,22 +297,31 @@ private fun QueueCard(
             "Queue · $done of ${queue.size} done",
             Modifier.padding(bottom = 6.dp),
         )
-        queue.forEachIndexed { i, item -> QueueRow(item, i, queue.size, onRemove) }
+        queue.forEachIndexed { i, item -> QueueRow(item, i, queue.size, selectedHistoryId, onRemove, onOpen) }
     }
 }
 
 @Composable
-private fun QueueRow(item: com.anywhere.transcript.transcription.QueueItem, index: Int, count: Int, onRemove: (Long) -> Unit) {
+private fun QueueRow(
+    item: com.anywhere.transcript.transcription.QueueItem,
+    index: Int,
+    count: Int,
+    selectedHistoryId: Long?,
+    onRemove: (Long) -> Unit,
+    onOpen: (historyId: Long) -> Unit,
+) {
+    val historyId = item.historyId.takeIf { item.status == QueueStatus.DONE }
     val sub = when (item.status) {
-        QueueStatus.DONE -> "${item.words} words · in History"
+        QueueStatus.DONE -> "${item.words} words" + if (historyId != null) " · tap to view" else ""
         QueueStatus.FAILED -> item.error ?: "Failed"
         QueueStatus.CANCELLED -> "Skipped"
         QueueStatus.RUNNING -> "Transcribing"
         QueueStatus.PENDING -> "Waiting"
     }
     SegmentedListItem(
-        onClick = {},
-        enabled = true,
+        selected = historyId != null && historyId == selectedHistoryId,
+        onClick = { historyId?.let(onOpen) },
+        enabled = historyId != null || item.status == QueueStatus.PENDING,
         shapes = com.anywhere.transcript.ui.components.segmented(index, count),
         leadingContent = {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -338,8 +362,17 @@ private fun QueueRow(item: com.anywhere.transcript.transcription.QueueItem, inde
 private fun ResultContent(vm: AppViewModel) {
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
-    val result = ui.result ?: return
-    if (queue.size > 1) QueueCard(queue, onRemove = vm::removeFromQueue)
+    val latest = ui.result ?: return
+    // which finished file of the batch is shown: the latest, or one tapped in the queue
+    var selectedId by remember(ui.jobId) { mutableStateOf(latest.historyId) }
+    val history by vm.history.collectAsStateWithLifecycle(initialValue = emptyList())
+    val result = remember(selectedId, history, latest) {
+        selectedId?.takeIf { it != latest.historyId }
+            ?.let { id -> history.firstOrNull { it.id == id }?.toResult() }
+            ?: latest
+    }
+    val isLatest = result === latest
+    if (queue.size > 1) QueueCard(queue, onRemove = vm::removeFromQueue, selectedHistoryId = selectedId, onOpen = { selectedId = it })
     var showTimestamps by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(copied) {
@@ -456,6 +489,7 @@ private fun ResultContent(vm: AppViewModel) {
     }
 
     when {
+        !isLatest -> Unit
         ui.exportedAs != null -> Text(
             "Auto-exported as ${ui.exportedAs}",
             style = MaterialTheme.typography.bodySmall,
@@ -509,4 +543,49 @@ private fun CancelledContent(vm: AppViewModel) {
     Button(onClick = { vm.dismissResult() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
         Text("OK")
     }
+}
+
+private fun com.anywhere.transcript.data.db.HistoryEntry.toResult() =
+    com.anywhere.transcript.transcription.TranscriptResult(
+        text = text,
+        segments = com.anywhere.transcript.transcription.TranscriptFormat.decodeSegments(segmentsJson),
+        fileName = fileName,
+        modelId = modelId,
+        modelLabel = modelLabel,
+        backend = backend,
+        language = language,
+        audioDurationMs = audioDurationMs,
+        processingMs = processingMs,
+        historyId = id,
+    )
+
+/** A finished file's transcript, opened from the queue while the rest of the batch runs. */
+@Composable
+private fun FinishedTranscriptDialog(vm: AppViewModel, historyId: Long, onDismiss: () -> Unit) {
+    val history by vm.history.collectAsStateWithLifecycle(initialValue = emptyList())
+    val entry = history.firstOrNull { it.id == historyId } ?: return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(entry.fileName, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+        text = {
+            SelectionContainer {
+                Text(
+                    entry.text.ifBlank { "No speech was detected in this file." },
+                    modifier = Modifier
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { vm.copyToClipboard(entry.text) }, shapes = ButtonDefaults.shapes()) { Text("Copy") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { vm.shareText(entry.text) }, shapes = ButtonDefaults.shapes()) { Text("Share") }
+                TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text("Close") }
+            }
+        },
+    )
 }
