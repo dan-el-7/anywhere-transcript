@@ -216,8 +216,8 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         onClick = { showAll = !showAll },
                         shapes = segmented(0, 2),
                         modifier = Modifier.fillMaxWidth(),
-                        leadingContent = { Icon(painterResource(R.drawable.ic_layers), contentDescription = null) },
-                        supportingContent = { Text("Every Whisper size, other chips' NPU builds") },
+                        leadingContent = { Icon(painterResource(R.drawable.ic_list), contentDescription = null) },
+                        supportingContent = { Text("All sizes and chips", maxLines = 1) },
                         trailingContent = {
                             Icon(
                                 painterResource(R.drawable.ic_chevron_right),
@@ -231,7 +231,7 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         shapes = segmented(1, 2),
                         modifier = Modifier.fillMaxWidth(),
                         leadingContent = { Icon(painterResource(R.drawable.ic_download), contentDescription = null) },
-                        supportingContent = { Text("A ggml link, or a .bin / NPU .zip file") },
+                        supportingContent = { Text("ggml .bin or NPU .zip", maxLines = 1) },
                     ) { Text("Add from a link or file") }
                 }
             }
