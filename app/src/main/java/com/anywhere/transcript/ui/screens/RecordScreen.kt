@@ -1,5 +1,9 @@
 package com.anywhere.transcript.ui.screens
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -94,6 +98,8 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
         // M3 Expressive: segmented list items (surface) sit on a surfaceContainer page
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        // draw under the gesture bar too; the scroll end pads by LocalPillPadding
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         topBar = { com.anywhere.transcript.ui.components.ExpressiveTopBar(title = "Record", scrollBehavior = scroll) },
     ) { pad ->
         Column(

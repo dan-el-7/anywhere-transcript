@@ -10,6 +10,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -189,8 +191,11 @@ private fun AppRoot(vm: AppViewModel, pendingShare: MutableStateFlow<MainActivit
             }
         }
         androidx.compose.runtime.CompositionLocalProvider(
+            // the screens draw under the gesture bar, so their scroll end clears it
+            // (plus the pill, when it's shown)
             com.anywhere.transcript.ui.components.LocalPillPadding provides
-                if (showSettings) 0.dp else com.anywhere.transcript.ui.components.PillNavBarHeight,
+                androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                (if (showSettings) 0.dp else com.anywhere.transcript.ui.components.PillNavBarHeight),
         ) {
             when {
                 showSettings -> SettingsScreen(vm, onBack = { showSettings = false })

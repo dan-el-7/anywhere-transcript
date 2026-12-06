@@ -1,5 +1,9 @@
 package com.anywhere.transcript.ui.screens
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,6 +87,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Mo
         modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
         // M3 Expressive: segmented list items (surface) sit on a surfaceContainer page
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        // draw under the gesture bar too; the scroll end pads by LocalPillPadding
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         topBar = {
             com.anywhere.transcript.ui.components.ExpressiveTopBar(
                 title = "Settings",
