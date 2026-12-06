@@ -23,8 +23,8 @@ android {
         applicationId = "com.anywhere.transcript"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.2.20"
+        versionCode = 22
+        versionName = "0.2.21"
 
         // NOTE: no default abiFilters here — see buildTypes. The arm64-v8a
         // libwhisperjni.so comes from jniLibs (prebuilt with the Hexagon SDK,
@@ -132,7 +132,7 @@ dependencies {
 
     // v2 QNN engine: ORT with QNN EP + the Qualcomm HTP runtime (libQnnHtp.so + stub/skel libs)
     implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.27.0")
-    implementation("com.qualcomm.qti:qnn-runtime:2.48.0")
+    implementation("com.qualcomm.qti:qnn-runtime:2.51.0")  // >= the QAIRT that compiled the Qwen packages (context binaries never load on an older runtime)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

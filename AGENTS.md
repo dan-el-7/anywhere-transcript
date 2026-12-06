@@ -96,6 +96,8 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
   `isQnnPackage` = either family). Windows are 24 s. Prefill graph lacks
   `past_key/value_27` inputs — feed only declared inputs. Never ship 8-bit
   builds (W8A16 produced garbage; owner rule: no quantization that costs >1 pt WER).
+  `qnn-runtime` must be ≥ the QAIRT version the packages were compiled with
+  (2.51), or session creation fails with QNN error 5000.
 
 ## Settings / DataStore
 

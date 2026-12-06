@@ -85,7 +85,10 @@ Whisper Large-V3-Turbo fp16 as **Qualcomm AI Hub context binaries**, executed
 through ONNX Runtime's QNN Execution Provider (`onnxruntime-android-qnn` +
 `qnn-runtime` Maven artifacts; native core vendored from
 thedevguy/whisper-htp-android, MIT). Packages are downloadable in-app and
-extracted to `files/qnn/<arch>/`. Design notes:
+extracted to `files/qnn/<arch>/`. A context binary only loads on a QNN runtime
+**at least as new** as the QAIRT that compiled it (older runtime → QNN error
+5000 at session creation). The Qwen packages are built with QAIRT 2.51, so
+`qnn-runtime` must stay ≥ 2.51.0. Design notes:
 [docs/QNN_V2_PLAN.md](docs/QNN_V2_PLAN.md).
 
 > Why precompiled? Per Qualcomm's
