@@ -274,7 +274,8 @@ private fun HistoryCard(entry: HistoryEntry, onOpen: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "${Format.stamp(entry.createdAt)} · ${entry.modelLabel}",
+                // the day is already in the section header: show the time of day
+                "${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(entry.createdAt))} · ${entry.modelLabel}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline,
                 maxLines = 1,

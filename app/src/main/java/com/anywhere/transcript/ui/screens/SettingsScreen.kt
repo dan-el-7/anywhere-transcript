@@ -113,10 +113,10 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Mo
             SectionCard("Engine") {
                 val npuPresent = remember { Hexagon.deviceArch() != null }
                 RadioRow("Auto", "Picks the engine that fits the model", settings.backendPref == "auto") { vm.setBackendPref("auto") }
-                RadioRow("NPU", "Whisper Turbo on the Snapdragon NPU. Fastest.", settings.backendPref == "qnn") {
+                RadioRow("NPU", "Whisper Turbo on the Snapdragon NPU", settings.backendPref == "qnn") {
                     if (npuPresent) vm.setBackendPref("qnn") else showBackendWarning = true
                 }
-                RadioRow("GPU", "OpenCL on Adreno. Some phones don't like it.", settings.backendPref == "gpu") { vm.setBackendPref("gpu") }
+                RadioRow("GPU", "OpenCL on Adreno, can be unstable", settings.backendPref == "gpu") { vm.setBackendPref("gpu") }
                 RadioRow("CPU", "Slowest, but works on every phone", settings.backendPref == "cpu") { vm.setBackendPref("cpu") }
                 HelperText(
                     "If the chosen engine can't start, the app falls back to the CPU on its own.",
