@@ -183,3 +183,31 @@ fun MetaLine(label: String, value: String) {
         )
     }
 }
+
+/**
+ * Header for a transcript that was translated: [title] on the left (with which version is
+ * shown), the translate icon on the right to flip between the English translation and the
+ * original-language transcript.
+ */
+@Composable
+fun TranslatedHeader(
+    title: String,
+    showOriginal: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$title · ${if (showOriginal) "original" else "English"}",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.IconToggleButton(checked = !showOriginal, onCheckedChange = { onToggle() }) {
+            Icon(
+                painterResource(com.anywhere.transcript.R.drawable.ic_translate),
+                contentDescription = if (showOriginal) "Show English translation" else "Show original",
+            )
+        }
+    }
+}

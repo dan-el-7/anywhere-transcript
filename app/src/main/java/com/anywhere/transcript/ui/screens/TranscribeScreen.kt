@@ -389,6 +389,10 @@ private fun ResultContent(vm: AppViewModel) {
     val isLatest = result === latest
     if (queue.size > 1) QueueCard(queue, onRemove = vm::removeFromQueue, selectedHistoryId = selectedId, onOpen = { selectedId = it })
     var showTimestamps by remember { mutableStateOf(false) }
+    // translated results keep the original; the translate icon flips between them
+    var showOriginal by remember(result) { mutableStateOf(false) }
+    val shownText = if (showOriginal) result.originalText ?: result.text else result.text
+    val shownSegments = if (showOriginal && result.originalText != null) result.originalSegments else result.segments
     var copied by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(copied) {
         if (copied) {
@@ -396,13 +400,13 @@ private fun ResultContent(vm: AppViewModel) {
             copied = false
         }
     }
-    val wordCount = remember(result) { result.text.split(Regex("\\s+")).count { it.isNotBlank() } }
+    val wordCount = remember(shownText) { shownText.split(Regex("\\s+")).count { it.isNotBlank() } }
 
-    val displayText = remember(result, showTimestamps) {
-        if (!showTimestamps || result.segments.isEmpty()) {
-            result.text
+    val displayText = remember(shownText, shownSegments, showTimestamps) {
+        if (!showTimestamps || shownSegments.isEmpty()) {
+            shownText
         } else {
-            com.anywhere.transcript.transcription.TranscriptFormat.timestamped(result.text, result.segments)
+            com.anywhere.transcript.transcription.TranscriptFormat.timestamped(shownText, shownSegments)
         }
     }
 
@@ -465,7 +469,7 @@ private fun ResultContent(vm: AppViewModel) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (result.segments.isNotEmpty()) {
+        if (shownSegments.isNotEmpty()) {
             androidx.compose.material3.FilterChip(
                 selected = showTimestamps,
                 onClick = { showTimestamps = !showTimestamps },
@@ -479,8 +483,8 @@ private fun ResultContent(vm: AppViewModel) {
         }
         com.anywhere.transcript.ui.components.SaveAsButton(
             fileName = result.fileName,
-            text = result.text,
-            segments = result.segments,
+            text = shownText,
+            segments = shownSegments,
             audioDurationMs = result.audioDurationMs,
             onSave = { uri, content -> vm.saveTranscript(uri, content) },
             outlined = false,
@@ -493,13 +497,18 @@ private fun ResultContent(vm: AppViewModel) {
             shape = MaterialTheme.shapes.extraLarge,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
-            Text(
-                displayText.ifBlank { "No speech was detected in this file." },
-                modifier = Modifier.padding(20.dp),
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.1f),
-                color = if (displayText.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.onSurface,
-            )
+            Column(Modifier.padding(start = 20.dp, end = 8.dp, top = if (result.originalText != null) 8.dp else 20.dp, bottom = 20.dp)) {
+                if (result.originalText != null) {
+                    com.anywhere.transcript.ui.components.TranslatedHeader("Transcript", showOriginal, onToggle = { showOriginal = !showOriginal })
+                }
+                Text(
+                    displayText.ifBlank { "No speech was detected in this file." },
+                    modifier = Modifier.padding(end = 12.dp),
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.1f),
+                    color = if (displayText.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 
@@ -572,6 +581,8 @@ private fun com.anywhere.transcript.data.db.HistoryEntry.toResult() =
         audioDurationMs = audioDurationMs,
         processingMs = processingMs,
         historyId = id,
+        originalText = originalText,
+        originalSegments = com.anywhere.transcript.transcription.TranscriptFormat.decodeSegments(originalSegmentsJson),
     )
 
 /** A finished file's transcript, opened from the queue while the rest of the batch runs. */

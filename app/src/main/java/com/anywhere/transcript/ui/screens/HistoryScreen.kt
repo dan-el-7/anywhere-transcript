@@ -161,10 +161,16 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         val segments = remember(entry.id) {
             com.anywhere.transcript.transcription.TranscriptFormat.decodeSegments(entry.segmentsJson)
         }
+        val originalSegments = remember(entry.id) {
+            com.anywhere.transcript.transcription.TranscriptFormat.decodeSegments(entry.originalSegmentsJson)
+        }
         var withTimestamps by rememberSaveable(entry.id) { mutableStateOf(false) }
-        val shown = if (withTimestamps) {
-            com.anywhere.transcript.transcription.TranscriptFormat.timestamped(entry.text, segments)
-        } else entry.text
+        var showOriginal by rememberSaveable(entry.id) { mutableStateOf(false) }
+        val baseText = if (showOriginal) entry.originalText ?: entry.text else entry.text
+        val baseSegments = if (showOriginal && entry.originalText != null) originalSegments else segments
+        val shown = if (withTimestamps && baseSegments.isNotEmpty()) {
+            com.anywhere.transcript.transcription.TranscriptFormat.timestamped(baseText, baseSegments)
+        } else baseText
         AlertDialog(
             onDismissRequest = { detailId = null },
             title = {
@@ -179,6 +185,9 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (entry.originalText != null) {
+                        com.anywhere.transcript.ui.components.TranslatedHeader("Transcript", showOriginal, onToggle = { showOriginal = !showOriginal })
+                    }
                     if (segments.isNotEmpty()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -205,8 +214,8 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     ) {
                         com.anywhere.transcript.ui.components.SaveAsButton(
                             fileName = entry.fileName,
-                            text = entry.text,
-                            segments = segments,
+                            text = baseText,
+                            segments = baseSegments,
                             audioDurationMs = entry.audioDurationMs,
                             onSave = { uri, content -> vm.saveTranscript(uri, content) },
                             outlined = false,

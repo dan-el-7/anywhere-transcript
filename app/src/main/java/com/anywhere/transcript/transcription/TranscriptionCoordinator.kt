@@ -365,6 +365,7 @@ class TranscriptionCoordinator(
             var outSegments: List<TranscriptSegment> = segments.toList()
             var outText = text.toString().trim()
             var translateNote: String? = null
+            var original: Pair<String, List<TranscriptSegment>>? = null
             if (s.translateToEnglish && !useTranslator && useQwen && s.language != "en") {
                 translateNote = "Qwen3-ASR can't translate by itself. Get the Translator from the Models tab."
             }
@@ -392,6 +393,7 @@ class TranscriptionCoordinator(
                             Log.w(TAG, "translator returned nothing for ${groups.size} group(s)")
                             translateNote = "The translator returned nothing, so this is the original-language transcript."
                         } else {
+                            original = outText to outSegments
                             outSegments = done
                             outText = done.joinToString(" ") { it.text }
                         }
@@ -416,6 +418,8 @@ class TranscriptionCoordinator(
                 language = s.language,
                 audioDurationMs = maxOf(audioMs, segments.lastOrNull()?.endMs ?: 0L),
                 processingMs = SystemClock.elapsedRealtime() - startedAt, // includes translation
+                originalText = original?.first,
+                originalSegments = original?.second.orEmpty(),
             )
 
             val historyId = historyDao.insert(
@@ -430,6 +434,8 @@ class TranscriptionCoordinator(
                     processingMs = unsaved.processingMs,
                     createdAt = System.currentTimeMillis(),
                     segmentsJson = TranscriptFormat.encodeSegments(unsaved.segments),
+                    originalText = unsaved.originalText,
+                    originalSegmentsJson = unsaved.originalText?.let { TranscriptFormat.encodeSegments(unsaved.originalSegments) },
                 ),
             )
             val result = unsaved.copy(historyId = historyId)

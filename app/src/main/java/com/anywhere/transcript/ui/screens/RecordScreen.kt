@@ -44,6 +44,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -180,12 +182,18 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         }
                     }
                     JobPhase.DONE -> takeUi.result?.let { result ->
+                        var showOriginal by remember(result) { mutableStateOf(false) }
+                        val shownText = if (showOriginal) result.originalText ?: result.text else result.text
                         SelectionContainer {
                             Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
                                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Full transcript", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                    if (result.originalText != null) {
+                                        com.anywhere.transcript.ui.components.TranslatedHeader("Full transcript", showOriginal, onToggle = { showOriginal = !showOriginal })
+                                    } else {
+                                        Text("Full transcript", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
                                     Text(
-                                        result.text.ifBlank { "No speech was detected in this take." },
+                                        shownText.ifBlank { "No speech was detected in this take." },
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                     Text(
@@ -196,12 +204,12 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                                 }
                             }
                         }
-                        if (result.text.isNotBlank()) {
+                        if (shownText.isNotBlank()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Button(onClick = { vm.copyToClipboard(result.text) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                                Button(onClick = { vm.copyToClipboard(shownText) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                                     Text("Copy")
                                 }
-                                OutlinedButton(onClick = { vm.shareText(result.text) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                                OutlinedButton(onClick = { vm.shareText(shownText) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                                     Text("Share")
                                 }
                             }

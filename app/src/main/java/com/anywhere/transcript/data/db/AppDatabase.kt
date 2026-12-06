@@ -26,6 +26,9 @@ data class HistoryEntry(
     val createdAt: Long,
     /** Timed segments as JSON (see TranscriptFormat); null for entries saved before v0.2.11. */
     val segmentsJson: String? = null,
+    /** Original-language transcript when [text] is the Translator's English; null otherwise (v3+). */
+    val originalText: String? = null,
+    val originalSegmentsJson: String? = null,
 )
 
 @Dao
@@ -46,7 +49,7 @@ interface HistoryDao {
     suspend fun clearAll()
 }
 
-@Database(entities = [HistoryEntry::class], version = 2, exportSchema = true)
+@Database(entities = [HistoryEntry::class], version = 3, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
 
@@ -58,10 +61,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v3: keep the original-language transcript next to a translation. Additive. */
+        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE history ADD COLUMN originalText TEXT")
+                db.execSQL("ALTER TABLE history ADD COLUMN originalSegmentsJson TEXT")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "anywhere-transcript.db")
-                .addMigrations(MIGRATION_1_2)
-                // only for paths with no migration (e.g. a downgrade); never 1 → 2
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                // only for paths with no migration (e.g. a downgrade); never 1 → 2 → 3
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

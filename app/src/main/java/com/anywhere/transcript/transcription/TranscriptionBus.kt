@@ -21,6 +21,9 @@ data class TranscriptResult(
     val processingMs: Long,
     /** Row id of the History entry this result was saved as (null until saved). */
     val historyId: Long? = null,
+    /** Original-language transcript when [text] is the Translator's English; null otherwise. */
+    val originalText: String? = null,
+    val originalSegments: List<TranscriptSegment> = emptyList(),
 )
 
 data class TranscriptionUiState(
