@@ -76,6 +76,9 @@ private class SegGroupScope {
 @Composable
 fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val modelStates by vm.modelStates.collectAsStateWithLifecycle()
+    val translatorReady = com.anywhere.transcript.data.ModelCatalog.translatorFor(Hexagon.deviceArch())
+        ?.let { modelStates[it.id]?.status == com.anywhere.transcript.data.ModelStatus.DOWNLOADED } == true
     var showBackendWarning by remember { mutableStateOf(false) }
     val npuPresent = remember { Hexagon.deviceArch() != null }
     val folderPicker = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -135,7 +138,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Mo
                     SettingRow(
                         shapes,
                         "Translate to English",
-                        "Needs a multilingual model",
+                        if (translatorReady) "On the NPU translator, works with every model"
+                        else "Whisper models only · get the Translator in Models for Qwen too",
                         onClick = { vm.setTranslate(!settings.translateToEnglish) },
                     ) {
                         Switch(checked = settings.translateToEnglish, onCheckedChange = { vm.setTranslate(it) })

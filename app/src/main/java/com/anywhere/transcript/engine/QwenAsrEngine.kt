@@ -37,28 +37,6 @@ import java.nio.channels.FileChannel
  */
 object QwenAsrEngine {
 
-    init {
-        System.loadLibrary("whisper_htp")
-    }
-
-    /** Gets the generated ids so far; returning false cancels the decode. */
-    fun interface PartialListener {
-        fun onPartial(ids: IntArray): Boolean
-    }
-
-    private external fun nativeInit(
-        libDir: String, prefillPath: String, decodePath: String,
-        layers: Int, kvHeads: Int, headDim: Int, ctx: Int, s: Int, hidden: Int,
-        cos: FloatArray, sin: FloatArray,
-    ): Long
-
-    private external fun nativeGenerate(
-        handle: Long, rows: FloatArray, n: Int, last: FloatArray,
-        embed: ByteBuffer, eos: IntArray, listener: PartialListener?,
-    ): IntArray?
-
-    private external fun nativeRelease(handle: Long)
-
     private var nativeHandle = 0L
 
     private const val TAG = "QwenAsr"
@@ -172,10 +150,10 @@ object QwenAsrEngine {
                 sin[p * c.headDim + i] = sv; sin[p * c.headDim + i + half] = sv
             }
             nativeHandle = runCatching {
-                nativeInit(
+                QwenNative.nativeInit(
                     context.applicationInfo.nativeLibraryDir,
-                    File(d, "prefill.onnx").absolutePath, File(d, "decode.onnx").absolutePath,
-                    c.layers, c.kvHeads, c.headDim, c.ctx, c.s, c.hidden, cos, sin,
+                    arrayOf(File(d, "prefill.onnx").absolutePath), arrayOf(File(d, "decode.onnx").absolutePath),
+                    intArrayOf(c.layers), c.kvHeads, c.headDim, c.ctx, c.s, c.hidden, cos, sin,
                 )
             }.onFailure { Log.e(TAG, "native decoder unavailable", it) }.getOrDefault(0L)
             if (nativeHandle == 0L) {
@@ -218,7 +196,7 @@ object QwenAsrEngine {
     @Synchronized
     fun release() {
         listOf(decode, prefill, encoder).forEach { runCatching { it?.close() } }
-        if (nativeHandle != 0L) { nativeRelease(nativeHandle); nativeHandle = 0L }
+        if (nativeHandle != 0L) { QwenNative.nativeRelease(nativeHandle); nativeHandle = 0L }
         decode = null; prefill = null; encoder = null
         cfg = null; embed = null
         kv = emptyArray(); kvPast = emptyArray()
@@ -314,7 +292,7 @@ object QwenAsrEngine {
             for (i in 0 until n - 1) System.arraycopy(rows[i], 0, flat, i * c.hidden, c.hidden)
             val lead = forced?.toList() ?: emptyList()
             var lastPartial = ""
-            val ids = nativeGenerate(nativeHandle, flat, n - 1, rows[n - 1], embed!!, c.eos.toIntArray(), PartialListener { part ->
+            val ids = QwenNative.nativeGenerate(nativeHandle, flat, n - 1, rows[n - 1], embed!!, c.eos.toIntArray(), 0, QwenNative.PartialListener { part ->
                 if (isCancelled()) return@PartialListener false
                 transcriptOf(lead + part.toList(), c.asrText).takeIf { it.isNotEmpty() && it != lastPartial }?.let {
                     lastPartial = it

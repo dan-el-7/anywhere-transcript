@@ -223,10 +223,13 @@ private fun IdleContent(vm: AppViewModel, onGoToModels: () -> Unit, onPick: () -
 private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transcription.TranscriptionUiState, onPick: () -> Unit) {
     val queue by vm.queue.collectAsStateWithLifecycle()
     val pending = queue.count { it.status == com.anywhere.transcript.transcription.QueueStatus.PENDING }
-    val phaseLabel = when (ui.phase) {
-        JobPhase.PREPARING -> "Loading model…"
-        JobPhase.DECODING -> "Decoding audio…"
-        else -> "Transcribing…"
+    val phaseLabel = when {
+        ui.translating -> "Translating to English…"
+        else -> when (ui.phase) {
+            JobPhase.PREPARING -> "Loading model…"
+            JobPhase.DECODING -> "Decoding audio…"
+            else -> "Transcribing…"
+        }
     }
 
     Card(
@@ -257,7 +260,7 @@ private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transc
             }
             val eta = ui.etaMs(now)
             Text(
-                if (eta != null && ui.phase == JobPhase.TRANSCRIBING) "$phaseLabel  ·  about ${Format.duration(eta)} left" else phaseLabel,
+                if (eta != null && ui.phase == JobPhase.TRANSCRIBING && !ui.translating) "$phaseLabel  ·  about ${Format.duration(eta)} left" else phaseLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

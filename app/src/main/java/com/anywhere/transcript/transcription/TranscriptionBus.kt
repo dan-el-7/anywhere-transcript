@@ -33,6 +33,8 @@ data class TranscriptionUiState(
     val backend: String = "",
     val progress: Float = 0f,
     val partialText: String = "",
+    /** The transcript is done and is being translated to English (progress = translation). */
+    val translating: Boolean = false,
     val result: TranscriptResult? = null,
     val error: String? = null,
     /** Set when the error is "no model downloaded yet" so the UI can offer a shortcut. */

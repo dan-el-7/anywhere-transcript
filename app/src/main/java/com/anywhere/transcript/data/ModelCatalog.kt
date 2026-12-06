@@ -87,6 +87,35 @@ object ModelCatalog {
     )
 
     const val QWEN_REPO = "https://huggingface.co/dan-el-7/qwen3-asr-0.6b-qnn/resolve/main"
+    const val TRANSLATOR_REPO = "https://huggingface.co/dan-el-7/qwen3-1.7b-qnn/resolve/main"
+
+    /**
+     * Translator packages (Qwen3-1.7B fp16 on the NPU), one per Hexagon arch. Not speech models:
+     * kept out of [all] so they're never picked for transcription.
+     */
+    val translators: List<ModelInfo> = listOf(
+        "v69" to "Snapdragon 8 Gen 1 / 8+ Gen 1", "v73" to "Snapdragon 8 Gen 2 / 8s Gen 3",
+        "v75" to "Snapdragon 8 Gen 3", "v79" to "Snapdragon 8 Elite", "v81" to "Snapdragon 8 Elite Gen 5",
+    ).map { (arch, soc) ->
+        ModelInfo(
+            id = "qwen3mt-$arch",
+            file = "qwen3mt-$arch.zip",
+            sizeBytes = 4_150L * MB,
+            tier = DeviceTier.FLAGSHIP,
+            multilingual = true,
+            params = "1.7B",
+            note = "NPU · translates to English",
+            explicitUrl = "$TRANSLATOR_REPO/qwen3mt-$arch.zip",
+            qnnArch = arch,
+            socLabel = soc,
+            labelOverride = "Translator",
+        )
+    }
+
+    /** Translator package (runs on TranslatorEngine; never a speech model). */
+    fun isTranslator(modelId: String): Boolean = modelId.startsWith("qwen3mt-")
+
+    fun translatorFor(arch: String?): ModelInfo? = arch?.let { a -> translators.firstOrNull { it.qnnArch == a } }
 
     /** Qwen3-ASR-0.6B on the NPU: encoder + weight-shared decoder context binaries for one Hexagon arch. */
     private fun qwenModel(arch: String, socLabel: String): ModelInfo = ModelInfo(
@@ -129,7 +158,7 @@ object ModelCatalog {
     /** Qwen3-ASR NPU packages. */
     val qwenModels: List<ModelInfo> = all.filter { isQwenPackage(it.id) }
 
-    val byId: Map<String, ModelInfo> = all.associateBy { it.id }
+    val byId: Map<String, ModelInfo> = (all + translators).associateBy { it.id }
 
     /** Default model per device tier. */
     val recommended: Map<DeviceTier, String> = mapOf(
@@ -162,7 +191,7 @@ object ModelCatalog {
         hexagonArch: String? = null,
         isDownloaded: (String) -> Boolean,
     ): ModelInfo? {
-        settings.modelId?.let { id ->
+        settings.modelId?.takeIf { !isTranslator(it) }?.let { id ->
             byId[id]?.let { if (isDownloaded(it.id)) return it }
         }
         // Automatic: this chip's NPU package beats any CPU model when it's here

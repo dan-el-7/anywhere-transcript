@@ -209,6 +209,30 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
 
+            // ---- translator: an add-on for "Translate to English", never a speech model --------
+            ModelCatalog.translatorFor(chip.arch)?.let { t ->
+                item(key = "translator") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionLabel("Translation")
+                        Group {
+                            ModelListRow(
+                                model = t,
+                                shapes = segmented(0, 1),
+                                state = states[t.id],
+                                inUse = false,
+                                recommended = false,
+                                chip = chip,
+                                blurb = "any language to English · NPU",
+                                onDownload = { vm.download(t) },
+                                onCancel = { vm.cancelDownload(t.id) },
+                                onDelete = { confirmDelete = t to { vm.deleteModel(t.id) } },
+                                onSelect = {},
+                            )
+                        }
+                    }
+                }
+            }
+
             // ---- everything else, behind one row ----------------------------------------
             item(key = "browse") {
                 Group {

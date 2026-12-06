@@ -14,6 +14,7 @@ import com.anywhere.transcript.data.db.HistoryEntry
 import com.anywhere.transcript.engine.BackendDevice
 import com.anywhere.transcript.engine.QnnWhisperEngine
 import com.anywhere.transcript.engine.QwenAsrEngine
+import com.anywhere.transcript.engine.TranslatorEngine
 import com.anywhere.transcript.engine.TranscriptionCallback
 import com.anywhere.transcript.engine.WhisperEngine
 import kotlinx.coroutines.CancellationException
@@ -154,6 +155,12 @@ class TranscriptionCoordinator(
             }
 
             val onNpu = useQnn || useQwen
+            // "Translate to English" runs the NPU translator after transcription when it's
+            // downloaded for this chip; the speech engines then transcribe in the spoken language
+            val translatorId = hexArch?.let { com.anywhere.transcript.data.ModelCatalog.translatorFor(it)?.id }
+            val useTranslator = s.translateToEnglish && s.language != "en" &&
+                translatorId != null && modelRepo.isDownloaded(translatorId)
+            val engineTranslate = s.translateToEnglish && !useTranslator
             var backend = if (onNpu) null else pickBackend(s.backendPref)
             bus.update {
                 it.copy(
@@ -262,7 +269,7 @@ class TranscriptionCoordinator(
                             context,
                             window,
                             s.language.ifBlank { "auto" },
-                            translate = s.translateToEnglish,
+                            translate = engineTranslate,
                             onPartialText = { partialWindowText ->
                                 val currentText = if (text.isEmpty()) partialWindowText.trim() else "${text.toString().trim()} ${partialWindowText.trim()}"
                                 bus.update { it.copy(partialText = currentText) }
@@ -320,7 +327,7 @@ class TranscriptionCoordinator(
                             }
                         }
 
-                        val ok = WhisperEngine.transcribe(ctx, window, WhisperEngine.whisperLanguage(s.language), s.translateToEnglish, cb)
+                        val ok = WhisperEngine.transcribe(ctx, window, WhisperEngine.whisperLanguage(s.language), engineTranslate, cb)
                         val (peak, rms) = levels(window)
                         Log.i(
                             TAG,
@@ -356,9 +363,47 @@ class TranscriptionCoordinator(
             }
             Log.i(TAG, "done: segments=${segments.size} chars=${text.length} audioMs=$audioMs")
 
+            var outSegments: List<TranscriptSegment> = segments.toList()
+            var outText = text.toString().trim()
+            var translateNote: String? = null
+            if (s.translateToEnglish && !useTranslator && useQwen && s.language != "en") {
+                translateNote = "Qwen3-ASR can't translate by itself. Get the Translator from the Models tab."
+            }
+            if (useTranslator && outSegments.isNotEmpty()) {
+                // the NPU's address space can't hold a speech model and the translator at once
+                QwenAsrEngine.release()
+                QnnWhisperEngine.release()
+                bus.update { it.copy(translating = true, progress = 0f) }
+                if (!TranslatorEngine.initIfNeeded(context, hexArch!!)) {
+                    translateNote = "The translator couldn't start on the NPU, so this is the original-language transcript."
+                } else {
+                    try {
+                        val groups = groupForTranslation(outSegments)
+                        val done = ArrayList<TranscriptSegment>()
+                        for ((i, g) in groups.withIndex()) {
+                            if (TranscriptionBus.cancelRequested) break
+                            val en = TranslatorEngine.translate(g.text) { TranscriptionBus.cancelRequested }
+                            if (en.isNotBlank()) done.add(TranscriptSegment(g.startMs, g.endMs, en))
+                            bus.update {
+                                it.copy(progress = (i + 1f) / groups.size, partialText = done.joinToString(" ") { d -> d.text })
+                            }
+                        }
+                        outSegments = done
+                        outText = done.joinToString(" ") { it.text }
+                    } finally {
+                        TranslatorEngine.release()
+                    }
+                }
+                bus.update { it.copy(translating = false) }
+                if (TranscriptionBus.cancelRequested) {
+                    bus.update { it.copy(phase = JobPhase.CANCELLED) }
+                    return
+                }
+            }
+
             val unsaved = TranscriptResult(
-                text = text.toString().trim(),
-                segments = segments.toList(),
+                text = outText,
+                segments = outSegments,
                 fileName = displayName,
                 modelId = modelId,
                 modelLabel = modelLabel,
@@ -413,6 +458,7 @@ class TranscriptionCoordinator(
                                 "got stuck on. Setting the language in Settings usually helps."
                         } else null,
                         if (exportFailed) "Auto-export failed. Check the folder in Settings." else null,
+                        translateNote,
                     ).joinToString("\n").ifEmpty { null },
                 )
             }
@@ -424,6 +470,28 @@ class TranscriptionCoordinator(
                 it.copy(phase = JobPhase.ERROR, error = t.message ?: t.javaClass.simpleName)
             }
         }
+    }
+
+    /**
+     * Joins consecutive segments into blocks of about 20 s (or ~400 characters) so the
+     * translator sees whole sentences; each block keeps its time span for subtitles.
+     */
+    private fun groupForTranslation(segments: List<TranscriptSegment>): List<TranscriptSegment> {
+        val out = ArrayList<TranscriptSegment>()
+        var cur: TranscriptSegment? = null
+        for (seg in segments) {
+            val c = cur
+            cur = if (c == null) {
+                seg
+            } else if (seg.endMs - c.startMs <= 20_000 && c.text.length + seg.text.length <= 400) {
+                TranscriptSegment(c.startMs, seg.endMs, "${c.text} ${seg.text}")
+            } else {
+                out.add(c)
+                seg
+            }
+        }
+        cur?.let(out::add)
+        return out
     }
 
     /** Peak and RMS of a window for logging, without boxing millions of samples. */
