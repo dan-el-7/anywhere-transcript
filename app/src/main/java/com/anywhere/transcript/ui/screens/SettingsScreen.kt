@@ -81,6 +81,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Mo
 
     Scaffold(
         modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
+        // M3 Expressive: segmented list items (surface) sit on a surfaceContainer page
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             com.anywhere.transcript.ui.components.ExpressiveTopBar(
                 title = "Settings",

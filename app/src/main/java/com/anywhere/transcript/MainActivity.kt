@@ -173,6 +173,7 @@ private fun AppRoot(vm: AppViewModel, pendingShare: MutableStateFlow<MainActivit
     }
 
     Scaffold(
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (!showSettings) {

@@ -104,6 +104,8 @@ fun TranscribeScreen(
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
+        // M3 Expressive: segmented list items (surface) sit on a surfaceContainer page
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             com.anywhere.transcript.ui.components.ExpressiveTopBar(
                 title = "Transcribe",
@@ -207,7 +209,7 @@ private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transc
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(ui.fileName, style = MaterialTheme.typography.titleMedium)
@@ -441,7 +443,7 @@ private fun ResultContent(vm: AppViewModel) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Text(
                 displayText.ifBlank { "No speech was detected in this file." },

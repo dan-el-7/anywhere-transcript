@@ -144,6 +144,8 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
+        // M3 Expressive: segmented list items (surface) sit on a surfaceContainer page
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             com.anywhere.transcript.ui.components.ExpressiveTopBar(
                 title = "Models",
@@ -229,7 +231,7 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(

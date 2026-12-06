@@ -92,6 +92,8 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
+        // M3 Expressive: segmented list items (surface) sit on a surfaceContainer page
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = { com.anywhere.transcript.ui.components.ExpressiveTopBar(title = "Record", scrollBehavior = scroll) },
     ) { pad ->
         Column(

@@ -71,6 +71,8 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
+        // M3 Expressive: segmented list items (surface) sit on a surfaceContainer page
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             com.anywhere.transcript.ui.components.ExpressiveTopBar(
                 title = "History",
@@ -100,8 +102,8 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         colors = androidx.compose.material3.TextFieldDefaults.colors(
                             focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                             unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         ),
                         placeholder = { Text("Search transcripts") },
                         leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },

@@ -78,6 +78,8 @@ fun OnboardingScreen(vm: AppViewModel) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        // M3 Expressive: segmented list items (surface) sit on a surfaceContainer page
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = { com.anywhere.transcript.ui.components.ExpressiveTopBar(title = "Welcome", scrollBehavior = scroll) },
     ) { pad ->
         LazyColumn(
