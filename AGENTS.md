@@ -23,14 +23,17 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
 "$ADB" shell am force-stop com.anywhere.transcript
 "$ADB" shell am start -n com.anywhere.transcript/.MainActivity
 # tap bottom tabs by coordinate, then dump UI and grep text:
-"$ADB" shell input tap 631 2590   # Models tab (1080x2712 screen)
+"$ADB" shell input tap 790 2675   # Models tab (1264x2780 screen, pill nav)
 "$ADB" shell uiautomator dump /sdcard/ui.xml
 "$ADB" shell "cat /sdcard/ui.xml" > .tmp/ui.xml
 # parse text="..." attributes with python (regex on <node> tags)
 ```
 
-- Bottom-tab x-centers ≈ 147 (Transcribe) / 470 (Record) / 793 (Models) /
-  1116 (History) on the 1080x2712 screen.
+- Current phone is 1264x2780. Pill-nav tab labels sit at y≈2675; the 4 tabs
+  split the pill evenly (≈ x 230 / 510 / 790 / 1070). Re-dump if unsure.
+- Before any screencap/dump check `dumpsys window | grep mCurrentFocus` is the
+  app — never capture or read other apps' screens (private chats etc.).
+- adb `/sdcard` paths from Git-Bash need `MSYS_NO_PATHCONV=1`.
 - Compose nodes often lack clickable=true — tap TextView centers, it works.
 - vision_analyze is BROKEN here (401s) — verify via uiautomator text dumps,
   never screenshots.
@@ -144,6 +147,13 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
   buttons pass `shapes = ButtonDefaults.shapes()`; single-choice rows = connected
   `ToggleButton`s; progress = wavy indicators; nav = `PillNavBar` (floating pill, tap or
   slide across to switch tabs; gesture ported from ratiod-android's nav pill).
+- Edge-to-edge: MainActivity has NO Scaffold — a `Box` with screens + the floating
+  `PillNavBar` (BottomCenter) + snackbar. Screens' Scaffolds use
+  `contentWindowInsets = WindowInsets.safeDrawing.only(Top + Horizontal)` so content
+  scrolls under the pill AND the gesture bar; each scroll end adds a spacer of
+  `LocalPillPadding.current` (nav-bar inset + `PillNavBarHeight`, 0 pill in Settings).
+  Never put an opaque bar/box behind the pill.
+- Pages sit on `surfaceContainer` (segmented items are Surface-colored).
 - LazyColumn spacing is uniform 8dp — do NOT add per-item top paddings
   (that stacking caused the oversized gaps before).
 
@@ -158,6 +168,11 @@ Increment both version fields in `app/build.gradle.kts` and add
 upload release APKs. See `docs/RELEASING.md` for signing and retry details.
 Keep `ANDROID_DEBUG_KEYSTORE_BASE64` unchanged: v0.2.8 and later must share it.
 
+Commits: NEVER add Co-Authored-By / Claude / "Generated with" trailers (owner's rule).
+GitHub issue replies: draft, show the owner, post only after approval; keep them human.
+Install a CI build: `gh release download v<X> -p app-release.apk -D .tmp/rel`, then
+`adb install -r .tmp/rel/app-release.apk`.
+
 Past releases: v0.2.0 (NPU working), v0.2.1 (onboarding guards, icon).
 DeviceTier thresholds use marketing-GB normalization (`DeviceTier.detect`,
 ×10/9 integer math) — totalMem under-reports by 5–10%.
@@ -170,4 +185,6 @@ DeviceTier thresholds use marketing-GB normalization (`DeviceTier.detect`,
 - Manifest needs `<uses-native-library libcdsprpc.so>` + `ADSP_LIBRARY_PATH`
   set from JNI + `useLegacyPackaging` for the DSP loader.
 - `.tmp/` holds disposable artifacts (dumps, screenshots, zips) — safe to clear.
+- Python on Windows: write files with `newline=''` (repo is LF); never name a
+  script after a stdlib module; run helper scripts with `python -I`.
 - Logcat tags: `QnnWhisper`, `HtpWhisper`, `WhisperMel`, `Transcription`.
