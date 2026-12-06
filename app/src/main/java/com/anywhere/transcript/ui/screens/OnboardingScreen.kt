@@ -59,7 +59,8 @@ fun OnboardingScreen(vm: AppViewModel) {
     // OEM-gated anyway. The QNN engine brings its own runtime.
     val npuPresent = arch != null
 
-    val options = remember(tier) { ModelCatalog.onboardingOptions(tier, arch) }
+    val npuConfirmed = remember(soc) { Hexagon.isConfirmedSoc(soc) }
+    val options = remember(tier) { ModelCatalog.onboardingOptions(tier, arch, npuConfirmed) }
     var selectedId by remember(tier) { mutableStateOf(options.firstOrNull()?.id) }
 
     // "pick the ideal model and it downloads": the recommended option starts
@@ -113,8 +114,10 @@ fun OnboardingScreen(vm: AppViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            if (npuPresent)
+                            if (npuPresent && npuConfirmed)
                                 "Qualcomm NPU detected — the Turbo model below runs on it."
+                            else if (npuPresent)
+                                "Qualcomm NPU detected. The NPU model isn't confirmed on this chip yet, so a CPU model is suggested first."
                             else
                                 "No Qualcomm NPU detected — CPU (and GPU) backends will be used.",
                             style = MaterialTheme.typography.bodySmall,
@@ -137,6 +140,8 @@ fun OnboardingScreen(vm: AppViewModel) {
                     selected = selectedId == model.id,
                     recommended = recommended && arch != null,
                     tag = when {
+                        model.id.startsWith("qnn-turbo") && !npuConfirmed ->
+                            "Runs on NPU · not yet confirmed on this chip"
                         model.id.startsWith("qnn-turbo") -> "Best quality · runs on NPU"
                         model.id == ModelCatalog.recommendedFor(tier).id -> "Balanced · fits your device"
                         else -> "Lightest download"

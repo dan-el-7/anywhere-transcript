@@ -258,7 +258,20 @@ private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transc
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
-            Text(phaseLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // refresh the estimate every second while transcribing
+            var now by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+            androidx.compose.runtime.LaunchedEffect(ui.jobId) {
+                while (true) {
+                    kotlinx.coroutines.delay(1000)
+                    now = android.os.SystemClock.elapsedRealtime()
+                }
+            }
+            val eta = ui.etaMs(now)
+            Text(
+                if (eta != null && ui.phase == JobPhase.TRANSCRIBING) "$phaseLabel  ·  about ${Format.duration(eta)} left" else phaseLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 
@@ -300,9 +313,7 @@ private fun ResultContent(vm: AppViewModel) {
         if (!showTimestamps || result.segments.isEmpty()) {
             result.text
         } else {
-            result.segments.joinToString("\n") { seg ->
-                "[${Format.duration(seg.startMs)}] ${seg.text}"
-            }
+            com.anywhere.transcript.transcription.TranscriptFormat.timestamped(result.text, result.segments)
         }
     }
 
@@ -345,6 +356,26 @@ private fun ResultContent(vm: AppViewModel) {
         ) {
             Text("Share")
         }
+    }
+    com.anywhere.transcript.ui.components.SaveAsButton(
+        fileName = result.fileName,
+        text = result.text,
+        segments = result.segments,
+        audioDurationMs = result.audioDurationMs,
+        onSave = { uri, content -> vm.saveTranscript(uri, content) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    when {
+        ui.exportedAs != null -> Text(
+            "Auto-exported as ${ui.exportedAs}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        ui.error != null -> Text(
+            ui.error!!,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 
     Card(modifier = Modifier.fillMaxWidth()) {

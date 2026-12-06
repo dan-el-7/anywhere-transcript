@@ -123,6 +123,13 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     }
 
     detail?.let { entry ->
+        val segments = remember(entry.id) {
+            com.anywhere.transcript.transcription.TranscriptFormat.decodeSegments(entry.segmentsJson)
+        }
+        var withTimestamps by rememberSaveable(entry.id) { mutableStateOf(false) }
+        val shown = if (withTimestamps) {
+            com.anywhere.transcript.transcription.TranscriptFormat.timestamped(entry.text, segments)
+        } else entry.text
         AlertDialog(
             onDismissRequest = { detailId = null },
             title = {
@@ -136,22 +143,42 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
             },
             text = {
-                SelectionContainer {
-                    Text(
-                        entry.text.ifBlank { "(No speech detected)" },
-                        modifier = Modifier
-                            .heightIn(max = 420.dp)
-                            .verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodyLarge,
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (segments.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Timestamps", style = MaterialTheme.typography.bodyMedium)
+                            androidx.compose.material3.Switch(checked = withTimestamps, onCheckedChange = { withTimestamps = it })
+                        }
+                    }
+                    SelectionContainer {
+                        Text(
+                            shown.ifBlank { "(No speech detected)" },
+                            modifier = Modifier
+                                .heightIn(max = 380.dp)
+                                .verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                    com.anywhere.transcript.ui.components.SaveAsButton(
+                        fileName = entry.fileName,
+                        text = entry.text,
+                        segments = segments,
+                        audioDurationMs = entry.audioDurationMs,
+                        onSave = { uri, content -> vm.saveTranscript(uri, content) },
+                        outlined = false,
                     )
                 }
             },
             confirmButton = {
-                TextButton(onClick = { vm.copyToClipboard(entry.text) }) { Text("Copy") }
+                TextButton(onClick = { vm.copyToClipboard(shown) }) { Text("Copy") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { vm.shareText(entry.text) }) { Text("Share") }
+                    TextButton(onClick = { vm.shareText(shown) }) { Text("Share") }
                     TextButton(onClick = { detailId = null }) { Text("Close") }
                 }
             },

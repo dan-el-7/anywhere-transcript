@@ -90,9 +90,10 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     // chip check: which QNN context-binary package actually loads on this SoC
     val soc = remember { Hexagon.socModel() }
     val myArch = remember(soc) { Hexagon.archForSoc(soc) }
-    val myArchLabel = remember(myArch) {
-        ModelCatalog.qnnModels.firstOrNull { it.qnnArch == myArch }?.socLabel
+    val myArchLabel = remember(soc, myArch) {
+        Hexagon.chipName(soc) ?: ModelCatalog.qnnModels.firstOrNull { it.qnnArch == myArch }?.socLabel
     }
+    val chipConfirmed = remember(soc) { Hexagon.isConfirmedSoc(soc) }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -213,6 +214,7 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                             ?: ModelCatalog.byId["qnn-turbo-$myArch"]?.id) == model.id,
                         myArch = myArch,
                         myArchLabel = myArchLabel,
+                        chipConfirmed = chipConfirmed,
                         onDownload = { vm.download(model) },
                         onCancelDownload = { vm.cancelDownload(model.id) },
                         onDelete = { askDelete(model) { vm.deleteModel(model.id) } },
@@ -250,6 +252,7 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                             selected = effectiveId == model.id,
                             myArch = myArch,
                             myArchLabel = myArchLabel,
+                            chipConfirmed = chipConfirmed,
                             onDownload = { vm.download(model) },
                             onCancelDownload = { vm.cancelDownload(model.id) },
                             onDelete = { askDelete(model) { vm.deleteModel(model.id) } },
@@ -456,6 +459,7 @@ private fun ModelRow(
     selected: Boolean,
     myArch: String? = null,
     myArchLabel: String? = null,
+    chipConfirmed: Boolean = true,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onDelete: () -> Unit,
@@ -519,6 +523,15 @@ private fun ModelRow(
                     else -> "For ${model.socLabel}"
                 }
                 AssistChip(onClick = {}, label = { Text(chipText) })
+                if (model.qnnArch == myArch && !chipConfirmed) {
+                    Text(
+                        "Built for ${model.socLabel}, which has the same NPU generation. It should run on " +
+                            "${myArchLabel ?: "your chip"}, but that hasn't been confirmed yet. If it fails to " +
+                            "start, a CPU model still works.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
                 if (myArch != null && model.qnnArch != myArch) {
                     Text(
                         "⚠ Built for a different Hexagon version — this package won't run on this device's NPU.",

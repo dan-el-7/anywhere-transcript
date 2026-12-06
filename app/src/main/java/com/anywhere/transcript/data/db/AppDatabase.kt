@@ -24,6 +24,8 @@ data class HistoryEntry(
     val audioDurationMs: Long,
     val processingMs: Long,
     val createdAt: Long,
+    /** Timed segments as JSON (see TranscriptFormat); null for entries saved before v0.2.11. */
+    val segmentsJson: String? = null,
 )
 
 @Dao
@@ -44,14 +46,23 @@ interface HistoryDao {
     suspend fun clearAll()
 }
 
-@Database(entities = [HistoryEntry::class], version = 1, exportSchema = true)
+@Database(entities = [HistoryEntry::class], version = 2, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
 
     companion object {
+        /** v2: keep timestamps with each transcript. Additive — existing history is preserved. */
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE history ADD COLUMN segmentsJson TEXT")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "anywhere-transcript.db")
-                .fallbackToDestructiveMigration()
+                .addMigrations(MIGRATION_1_2)
+                // only for paths with no migration (e.g. a downgrade); never 1 → 2
+                .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }
 }

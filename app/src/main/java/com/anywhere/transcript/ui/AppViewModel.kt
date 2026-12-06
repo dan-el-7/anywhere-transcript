@@ -401,6 +401,36 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
     fun setDynamicColor(v: Boolean) = viewModelScope.launch { graph.settingsRepo.setDynamicColor(v) }
     fun setThemeMode(v: String) = viewModelScope.launch { graph.settingsRepo.setThemeMode(v) }
     fun setHideIncompatibleModels(v: Boolean) = viewModelScope.launch { graph.settingsRepo.setHideIncompatibleModels(v) }
+    fun setExportFormat(v: String) = viewModelScope.launch { graph.settingsRepo.setExportFormat(v) }
+
+    /** Turns auto-export on for a folder picked with OpenDocumentTree (null = off). */
+    fun setAutoExportFolder(tree: Uri?) {
+        val resolver = getApplication<Application>().contentResolver
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        // drop the old grant so revoked folders don't pile up
+        settings.value.autoExportUri?.let { old ->
+            if (old != tree?.toString()) runCatching { resolver.releasePersistableUriPermission(Uri.parse(old), flags) }
+        }
+        if (tree != null) {
+            val ok = runCatching { resolver.takePersistableUriPermission(tree, flags) }.isSuccess
+            if (!ok) {
+                showMessage(UiMessage("Couldn't get access to that folder. Try another one."))
+                return
+            }
+        }
+        viewModelScope.launch { graph.settingsRepo.setAutoExportUri(tree?.toString()) }
+    }
+
+    /** Writes [content] to a document created via the system Save dialog. */
+    fun saveTranscript(uri: Uri, content: String) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                com.anywhere.transcript.data.TranscriptExporter.writeTo(getApplication(), uri, content)
+            }
+            val name = com.anywhere.transcript.ui.components.displayName(getApplication(), uri)
+            showMessage(UiMessage(if (ok) "Saved ${name ?: "transcript"}" else "Couldn't save the file"))
+        }
+    }
 
     // ---- platform ---------------------------------------------------------------
 

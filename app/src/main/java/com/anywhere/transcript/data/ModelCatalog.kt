@@ -136,11 +136,15 @@ object ModelCatalog {
      * Turbo package when the SoC has a supported Hexagon, then the tier
      * recommendation, then the lightest useful model.
      */
-    fun onboardingOptions(tier: DeviceTier, hexagonArch: String?): List<ModelInfo> {
+    fun onboardingOptions(tier: DeviceTier, hexagonArch: String?, npuConfirmed: Boolean = true): List<ModelInfo> {
         val options = mutableListOf<ModelInfo>()
-        if (hexagonArch != null) byId["qnn-turbo-$hexagonArch"]?.let { options.add(it) }
+        val npu = hexagonArch?.let { byId["qnn-turbo-$it"] }
+        // the first option auto-downloads (~2 GB): only lead with the NPU
+        // package on chips it was actually built for
+        if (npu != null && npuConfirmed) options.add(npu)
         val tierPick = recommendedFor(tier)
         if (options.none { it.id == tierPick.id }) options.add(tierPick)
+        if (npu != null && !npuConfirmed) options.add(npu)
         byId["small-q8_0"]?.let { if (options.none { o -> o.id == it.id }) options.add(it) }
         return options
     }

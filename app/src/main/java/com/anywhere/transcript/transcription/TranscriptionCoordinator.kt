@@ -204,7 +204,13 @@ class TranscriptionCoordinator(
                     if (TranscriptionBus.cancelRequested) break
                     val window = decoder.nextWindow(windowSec) { TranscriptionBus.cancelRequested } ?: break
                     val windowMs = window.size / 16L
-                    bus.update { it.copy(phase = JobPhase.TRANSCRIBING) }
+                    bus.update {
+                        it.copy(
+                            phase = JobPhase.TRANSCRIBING,
+                            transcribeStartedAt = it.transcribeStartedAt.takeIf { t -> t != 0L }
+                                ?: SystemClock.elapsedRealtime(),
+                        )
+                    }
 
                     if (useQnn) {
                         // live partials stream into the UI; the authoritative window
@@ -309,10 +315,35 @@ class TranscriptionCoordinator(
                     audioDurationMs = result.audioDurationMs,
                     processingMs = result.processingMs,
                     createdAt = System.currentTimeMillis(),
+                    segmentsJson = TranscriptFormat.encodeSegments(result.segments),
                 ),
             )
+            // Auto-export (Settings): drop a .txt/.srt next to the user's
+            // other files, e.g. a Syncthing folder. Never fails the job.
+            val exportedAs = s.autoExportUri?.let { tree ->
+                com.anywhere.transcript.data.TranscriptExporter.exportToFolder(
+                    context,
+                    tree,
+                    displayName,
+                    ExportFormat.fromKey(s.exportFormat),
+                    result.text,
+                    result.segments,
+                    result.audioDurationMs,
+                ) ?: run {
+                    Log.w(TAG, "auto-export failed")
+                    null
+                }
+            }
+            val exportFailed = s.autoExportUri != null && exportedAs == null
             bus.update {
-                it.copy(phase = JobPhase.DONE, result = result, progress = 1f, partialText = result.text)
+                it.copy(
+                    phase = JobPhase.DONE,
+                    result = result,
+                    progress = 1f,
+                    partialText = result.text,
+                    exportedAs = exportedAs,
+                    error = if (exportFailed) "Auto-export failed — check the folder in Settings." else null,
+                )
             }
         } catch (ce: CancellationException) {
             bus.update { it.copy(phase = JobPhase.CANCELLED) }

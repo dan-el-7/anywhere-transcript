@@ -46,6 +46,7 @@ class TranscriberApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        disableGgmlHexagonBackend()
         createNotificationChannels()
         // No DSP loader setup: raw Hexagon dispatch was removed (HTP runs
         // precompiled graphs only; the NPU is used exclusively via the QNN
@@ -54,6 +55,24 @@ class TranscriberApp : Application() {
         runCatching {
             val flags = getSharedPreferences("engine_flags", MODE_PRIVATE)
             WhisperEngine.setOpenclEnabled(flags.getBoolean("opencl_enabled", false))
+        }
+    }
+
+    /**
+     * The prebuilt libwhisperjni still carries ggml's Hexagon backend, but its
+     * DSP skels were removed in v0.2.3 (the NPU runs via QNN instead). On any
+     * Snapdragon where libcdsprpc loads, that backend then registers a device
+     * whose session failed: the count says 1 while get_device returns null,
+     * and whisper_init's ggml_backend_dev_by_type aborts on it — every
+     * CPU/GPU model crashed natively at load. Registering zero Hexagon devices
+     * avoids it. ARCH is pinned too: below v75 ggml forces ndev back to 1, and
+     * pinning also skips the DSP probe. Must run before the first ggml call;
+     * the QNN engine (ONNX Runtime) doesn't use this registry.
+     */
+    private fun disableGgmlHexagonBackend() {
+        runCatching {
+            android.system.Os.setenv("GGML_HEXAGON_NDEV", "0", true)
+            android.system.Os.setenv("GGML_HEXAGON_ARCH", "v81", true)
         }
     }
 

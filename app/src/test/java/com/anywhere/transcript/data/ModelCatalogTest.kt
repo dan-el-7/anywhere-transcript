@@ -104,10 +104,41 @@ class ModelCatalogTest {
     }
 
     @Test
+    fun `chips sharing an npu generation map to its package`() {
+        assertEquals("v69", Hexagon.archForSoc("SM7450"))  // 7 Gen 1
+        assertEquals("v69", Hexagon.archForSoc("SM7475"))  // 7+ Gen 2
+        assertEquals("v73", Hexagon.archForSoc("SM6450"))  // 6 Gen 1
+        assertEquals("v73", Hexagon.archForSoc("SM7675"))  // 7+ Gen 3
+        assertEquals("v75", Hexagon.archForSoc("QCS8625"))
+        assertEquals(null, Hexagon.archForSoc("SM8350"))   // 888: v68, no fp16 package
+        assertEquals(null, Hexagon.archForSoc("SM8950"))   // v85: no package yet
+    }
+
+    @Test
+    fun `only package target chips are confirmed`() {
+        assertTrue(Hexagon.isConfirmedSoc("SM8750-AC"))
+        assertTrue(Hexagon.isConfirmedSoc("SM8850"))
+        assertTrue(!Hexagon.isConfirmedSoc("SM8845"))
+        assertTrue(!Hexagon.isConfirmedSoc("SM7450"))
+        assertTrue(!Hexagon.isConfirmedSoc(null))
+    }
+
+    @Test
+    fun `unconfirmed chips get the npu package offered but not first`() {
+        val opts = ModelCatalog.onboardingOptions(DeviceTier.FLAGSHIP, "v81", npuConfirmed = false)
+        assertTrue(opts.first().id != "qnn-turbo-v81")
+        assertTrue(opts.any { it.id == "qnn-turbo-v81" })
+        val confirmed = ModelCatalog.onboardingOptions(DeviceTier.FLAGSHIP, "v81", npuConfirmed = true)
+        assertEquals("qnn-turbo-v81", confirmed.first().id)
+    }
+
+    @Test
     fun `suffixed galaxy soc variants map to the base arch`() {
         assertEquals("v79", Hexagon.archForSoc("SM8750-AC"))
         assertEquals("v79", Hexagon.archForSoc("SM8750-3-NZAE"))
         assertEquals("v81", Hexagon.archForSoc("SM8850-AC"))
+        // Snapdragon 8 Gen 5 (OnePlus 15R, iQOO 15R, …) shares the v81 NPU
+        assertEquals("v81", Hexagon.archForSoc("SM8845"))
         assertEquals("v73", Hexagon.archForSoc("QCS8550"))
     }
 

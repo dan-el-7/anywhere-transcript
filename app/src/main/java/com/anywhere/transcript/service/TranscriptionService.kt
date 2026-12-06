@@ -74,7 +74,7 @@ class TranscriptionService : Service() {
                 when (st.phase) {
                     JobPhase.IDLE -> Unit
                     JobPhase.PREPARING, JobPhase.DECODING, JobPhase.TRANSCRIBING ->
-                        updateNotification(st.fileName, st.progress)
+                        updateNotification(st.fileName, st.progress, st.etaMs())
                     JobPhase.DONE, JobPhase.ERROR, JobPhase.CANCELLED -> {
                         trackedJobId.value = null
                         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
@@ -173,13 +173,17 @@ class TranscriptionService : Service() {
             .setProgress(0, 0, true)
             .build()
 
-    private fun updateNotification(fileName: String, progress: Float) {
+    private fun updateNotification(fileName: String, progress: Float, etaMs: Long?) {
         if (!foregroundStarted) return
         val pct = (progress * 100).toInt().coerceIn(0, 100)
         if (pct == lastNotifiedProgress && progress >= 0f) return
         lastNotifiedProgress = pct
         val indeterminate = progress < 0f
-        val text = if (indeterminate) fileName else "$fileName · $pct%"
+        val text = when {
+            indeterminate -> fileName
+            etaMs != null -> "$fileName · $pct% · ~${com.anywhere.transcript.ui.components.Format.duration(etaMs)} left"
+            else -> "$fileName · $pct%"
+        }
         val notification = builder
             .setContentTitle(getString(R.string.notif_title))
             .setContentText(text)

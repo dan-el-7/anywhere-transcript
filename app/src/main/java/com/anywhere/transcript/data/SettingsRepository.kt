@@ -26,6 +26,10 @@ data class AppSettings(
     val onboardingDone: Boolean = false,
     /** Hide QNN packages built for other Hexagon archs (can't run here). */
     val hideIncompatibleModels: Boolean = true,
+    /** SAF tree URI of the auto-export folder; null = auto-export off. */
+    val autoExportUri: String? = null,
+    /** ExportFormat key used for auto-export ("txt" | "txt_ts" | "srt"). */
+    val exportFormat: String = "txt",
 )
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -42,6 +46,8 @@ class SettingsRepository(private val context: Context) {
         val THEME = stringPreferencesKey("theme_mode")
         val ONBOARDING = booleanPreferencesKey("onboarding_done")
         val HIDE_INCOMPATIBLE = booleanPreferencesKey("hide_incompatible_models")
+        val AUTO_EXPORT_URI = stringPreferencesKey("auto_export_uri")
+        val EXPORT_FORMAT = stringPreferencesKey("export_format")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -55,6 +61,8 @@ class SettingsRepository(private val context: Context) {
             themeMode = p[Keys.THEME] ?: "system",
             onboardingDone = p[Keys.ONBOARDING] ?: false,
             hideIncompatibleModels = p[Keys.HIDE_INCOMPATIBLE] ?: true,
+            autoExportUri = p[Keys.AUTO_EXPORT_URI],
+            exportFormat = p[Keys.EXPORT_FORMAT] ?: "txt",
         )
     }
 
@@ -79,4 +87,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setThemeMode(v: String) = context.dataStore.edit { it[Keys.THEME] = v }
     suspend fun setOnboardingDone(v: Boolean) = context.dataStore.edit { it[Keys.ONBOARDING] = v }
     suspend fun setHideIncompatibleModels(v: Boolean) = context.dataStore.edit { it[Keys.HIDE_INCOMPATIBLE] = v }
+    suspend fun setAutoExportUri(v: String?) = context.dataStore.edit {
+        if (v == null) it.remove(Keys.AUTO_EXPORT_URI) else it[Keys.AUTO_EXPORT_URI] = v
+    }
+    suspend fun setExportFormat(v: String) = context.dataStore.edit { it[Keys.EXPORT_FORMAT] = v }
 }

@@ -35,7 +35,22 @@ data class TranscriptionUiState(
     val error: String? = null,
     /** Set when the error is "no model downloaded yet" so the UI can offer a shortcut. */
     val modelMissing: Boolean = false,
-)
+    /** elapsedRealtime when transcription (not model loading) began; 0 = not yet. */
+    val transcribeStartedAt: Long = 0L,
+    /** Name of the file written by auto-export, if any. */
+    val exportedAs: String? = null,
+) {
+    /**
+     * Rough time left, extrapolated from progress so far. Null until there is
+     * enough progress (5%) and time (3 s) to make the guess meaningful.
+     */
+    fun etaMs(now: Long = android.os.SystemClock.elapsedRealtime()): Long? {
+        if (transcribeStartedAt == 0L || progress < 0.05f || progress >= 1f) return null
+        val elapsed = now - transcribeStartedAt
+        if (elapsed < 3_000L) return null
+        return (elapsed * (1f - progress) / progress).toLong()
+    }
+}
 
 /** Process-wide transcription state shared between the foreground service and the UI. */
 object TranscriptionBus {

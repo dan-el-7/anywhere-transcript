@@ -54,6 +54,9 @@ private val WHISPER_LANGUAGES = listOf(
 fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var showBackendWarning by remember { mutableStateOf(false) }
+    val folderPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { tree -> if (tree != null) vm.setAutoExportFolder(tree) }
 
     Scaffold(
         modifier = modifier,
@@ -143,6 +146,27 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, modifier: Modifier = Mo
                         HelperText("Requires a multilingual model.")
                     }
                     Switch(checked = settings.translateToEnglish, onCheckedChange = { vm.setTranslate(it) })
+                }
+            }
+
+            SectionCard("Auto-export") {
+                val folder = com.anywhere.transcript.data.TranscriptExporter.folderLabel(settings.autoExportUri)
+                HelperText(
+                    "Save every finished transcript as a file in a folder you pick, named after the " +
+                        "audio. Handy with Syncthing or any synced folder.",
+                )
+                if (folder == null) {
+                    TextButton(onClick = { folderPicker.launch(null) }) { Text("Choose folder…") }
+                } else {
+                    Text("Saving to: $folder", style = MaterialTheme.typography.bodyLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { folderPicker.launch(null) }) { Text("Change folder") }
+                        TextButton(onClick = { vm.setAutoExportFolder(null) }) { Text("Turn off") }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    com.anywhere.transcript.transcription.ExportFormat.entries.forEach { f ->
+                        RadioRow(f.label, settings.exportFormat == f.key) { vm.setExportFormat(f.key) }
+                    }
                 }
             }
 
