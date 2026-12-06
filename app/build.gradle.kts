@@ -16,15 +16,18 @@ kotlin {
 
 android {
     namespace = "com.anywhere.transcript"
-    compileSdk = 37
+    // 37.1: Compose 1.13 requires it (minor SDK release)
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
     ndkVersion = "30.0.16138531"
 
     defaultConfig {
         applicationId = "com.anywhere.transcript"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.2.25"
+        versionCode = 27
+        versionName = "0.2.26"
 
         // NOTE: no default abiFilters here — see buildTypes. The arm64-v8a
         // libwhisperjni.so comes from jniLibs (prebuilt with the Hexagon SDK,
