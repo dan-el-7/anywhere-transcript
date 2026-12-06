@@ -117,4 +117,4 @@ jobs:
           notes="docs/releases/$tag.md"
           test -f "$notes" || { echo "Missing release notes: $notes"; exit 1; }
           gh release create "$tag" release-artifact/app-debug.apk \
-            --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes"
+            --target "$GITHUB_SHA" --title "Anywhere Transcript ${tag#v}" --notes-file "$notes"
