@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,8 +54,8 @@ import kotlin.math.roundToInt
 
 data class PillTab(@DrawableRes val icon: Int, val label: String)
 
-/** Height the floating pill takes above the system navigation bar (68 + 12 + 4). */
-val PillNavBarHeight = 84.dp
+/** Height the floating pill takes above the system navigation bar (60 + 12 + 4). */
+val PillNavBarHeight = 76.dp
 
 /** Extra bottom space a screen adds at the end of its scroll so nothing stays under the pill. */
 val LocalPillPadding = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
@@ -94,7 +93,7 @@ fun PillNavBar(
             tonalElevation = 3.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp),
+                .height(60.dp),
         ) {
             BoxWithConstraints(Modifier.padding(6.dp)) {
                 val density = LocalDensity.current
@@ -197,13 +196,8 @@ fun PillNavBar(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            Icon(painterResource(tab.icon), contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-                            Text(
-                                tab.label,
-                                style = if (isSel) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
-                                color = tint,
-                                maxLines = 1,
-                            )
+                            // icon only; the label stays as the tab's spoken name
+                            Icon(painterResource(tab.icon), contentDescription = tab.label, tint = tint, modifier = Modifier.size(26.dp))
                         }
                     }
                 }
