@@ -25,6 +25,32 @@ object TranscriptFormat {
     }
 
     /** "[0:05] text" per segment; falls back to the plain text when no segments exist. */
+    /**
+     * "12 words", or "14 characters" for text in scripts written without spaces (Chinese,
+     * Japanese, Thai, …), where splitting on spaces would count a whole sentence as one word.
+     */
+    fun lengthLabel(text: String): String {
+        var chars = 0
+        val rest = StringBuilder()
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            if (Character.UnicodeScript.of(cp) in UNSPACED) { chars++; rest.append(' ') } else rest.appendCodePoint(cp)
+            i += Character.charCount(cp)
+        }
+        val words = rest.split(WHITESPACE).count { w -> w.any { it.isLetterOrDigit() } }
+        return if (chars > words) plural(chars, "character") else plural(words, "word")
+    }
+
+    private fun plural(n: Int, unit: String) = if (n == 1) "1 $unit" else "$n ${unit}s"
+
+    private val WHITESPACE = Regex("\\s+")
+    private val UNSPACED = setOf(
+        Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+        Character.UnicodeScript.THAI, Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER,
+        Character.UnicodeScript.MYANMAR, Character.UnicodeScript.TIBETAN,
+    )
+
     fun timestamped(text: String, segments: List<TranscriptSegment>): String =
         if (segments.isEmpty()) text
         else segments.joinToString("\n") { "[${clock(it.startMs)}] ${it.text}" }

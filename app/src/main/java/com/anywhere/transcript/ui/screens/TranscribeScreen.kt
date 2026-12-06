@@ -327,7 +327,7 @@ private fun QueueRow(
 ) {
     val historyId = item.historyId.takeIf { item.status == QueueStatus.DONE }
     val sub = when (item.status) {
-        QueueStatus.DONE -> "${item.words} words" + if (historyId != null) " · tap to view" else ""
+        QueueStatus.DONE -> item.lengthLabel.ifEmpty { "${item.words} words" } + if (historyId != null) " · tap to view" else ""
         QueueStatus.FAILED -> item.error ?: "Failed"
         QueueStatus.CANCELLED -> "Skipped"
         QueueStatus.RUNNING -> "Transcribing"
@@ -400,7 +400,7 @@ private fun ResultContent(vm: AppViewModel) {
             copied = false
         }
     }
-    val wordCount = remember(shownText) { shownText.split(Regex("\\s+")).count { it.isNotBlank() } }
+    val lengthLabel = remember(shownText) { com.anywhere.transcript.transcription.TranscriptFormat.lengthLabel(shownText) }
 
     val displayText = remember(shownText, shownSegments, showTimestamps) {
         if (!showTimestamps || shownSegments.isEmpty()) {
@@ -421,7 +421,7 @@ private fun ResultContent(vm: AppViewModel) {
         Text(
             listOf(
                 Format.duration(result.audioDurationMs),
-                "$wordCount words",
+                lengthLabel,
                 "done in ${Format.duration(result.processingMs)}",
             ).joinToString("  ·  "),
             style = MaterialTheme.typography.bodyMedium,

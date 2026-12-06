@@ -19,6 +19,8 @@ data class QueueItem(
     val jobId: Long? = null,
     val error: String? = null,
     val words: Int = 0,
+    /** "12 words" / "14 characters" (see [TranscriptFormat.lengthLabel]); empty until done. */
+    val lengthLabel: String = "",
     /** History entry the finished transcript was saved as, to reopen it from the queue. */
     val historyId: Long? = null,
 ) {
@@ -62,8 +64,8 @@ class TranscriptionQueueState {
     fun requeue(itemId: Long) = edit(itemId) { it.copy(status = QueueStatus.PENDING, jobId = null) }
 
     @Synchronized
-    fun finish(itemId: Long, status: QueueStatus, error: String? = null, words: Int = 0, historyId: Long? = null) =
-        edit(itemId) { it.copy(status = status, error = error, words = words, historyId = historyId) }
+    fun finish(itemId: Long, status: QueueStatus, error: String? = null, words: Int = 0, historyId: Long? = null, lengthLabel: String = "") =
+        edit(itemId) { it.copy(status = status, error = error, words = words, historyId = historyId, lengthLabel = lengthLabel) }
 
     /** Drops a file that hasn't started yet. */
     @Synchronized

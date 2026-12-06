@@ -60,4 +60,14 @@ class TranscriptFormatTest {
         ExportFormat.entries.forEach { assertEquals(it, ExportFormat.fromKey(it.key)) }
         assertEquals(ExportFormat.TXT, ExportFormat.fromKey("unknown"))
     }
+
+    @Test
+    fun lengthLabelCountsWordsOrCharacters() {
+        assertEquals("3 words", TranscriptFormat.lengthLabel("Hello there, world."))
+        assertEquals("1 word", TranscriptFormat.lengthLabel("Hello"))
+        assertEquals("13 characters", TranscriptFormat.lengthLabel("甚至出现交易几乎停滞的情况。"))
+        assertEquals("10 characters", TranscriptFormat.lengthLabel("今日はとても暑いです"))
+        assertEquals("2 words", TranscriptFormat.lengthLabel("안녕하세요 여러분"))
+        assertEquals("0 words", TranscriptFormat.lengthLabel(""))
+    }
 }

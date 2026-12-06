@@ -97,6 +97,7 @@ class TranscriptionService : Service() {
                                 },
                                 error = st.error.takeIf { st.phase == JobPhase.ERROR },
                                 words = st.result?.text?.split(Regex("\\s+"))?.count { it.isNotBlank() } ?: 0,
+                                lengthLabel = st.result?.text?.let { com.anywhere.transcript.transcription.TranscriptFormat.lengthLabel(it) }.orEmpty(),
                                 historyId = st.result?.historyId,
                             )
                         }
