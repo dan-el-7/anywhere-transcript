@@ -71,10 +71,13 @@ class QwenBpe(tokens: ByteArray, merges: ByteArray) {
     }
 
     companion object {
-        // Qwen2 pre-tokenizer (tokenizer.json "Split" pattern); \s etc. Unicode-aware like the Rust regex
-        private val PRETOKEN: Pattern = Pattern.compile(
-            "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
-            Pattern.UNICODE_CHARACTER_CLASS,
-        )
+        // Qwen2 pre-tokenizer (tokenizer.json "Split" pattern); \s etc. must be Unicode-aware like the Rust regex
+        private const val SPLIT =
+            "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
+
+        // Android's regex (ICU) is Unicode-aware already and rejects UNICODE_CHARACTER_CLASS;
+        // the desktop JVM (unit tests) needs the flag for \s to match Unicode spaces.
+        private val PRETOKEN: Pattern =
+            runCatching { Pattern.compile(SPLIT, Pattern.UNICODE_CHARACTER_CLASS) }.getOrElse { Pattern.compile(SPLIT) }
     }
 }
