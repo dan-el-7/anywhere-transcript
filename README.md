@@ -24,7 +24,8 @@ Long files keep going in the background, and you'll get a notification when the 
 
 ### Which model?
 
-- **Snapdragon 8 Gen 1 through 8 Elite Gen 5:** the **Whisper Turbo · NPU** package marked *✓ Your chip* (~2 GB). Best quality and the fastest by far.
+- **Snapdragon 8 Gen 1 through 8 Elite Gen 5:** the **Whisper Turbo** NPU package for your chip (~2 GB). Best quality and the fastest by far.
+  - **Qwen3-ASR (beta)** is the other NPU option there (~1.9 GB, 30 languages): more accurate than Whisper at about the same speed.
 - **Everything else:** a `q8_0` model for your phone's tier (base for 4 GB of RAM, small for 8 GB, Large-v3 Turbo for 16 GB). These run on the CPU.
 
 Settings lets you choose the language, translate to English, and pick the compute backend (Auto, QNN, GPU or CPU). If the chosen backend fails to start, it falls back to the CPU on its own.
@@ -34,7 +35,7 @@ Settings lets you choose the language, translate to English, and pick the comput
 Plug the phone in with USB debugging on, reproduce the problem, then:
 
 ```sh
-adb logcat -d -s Transcription QnnWhisper HtpWhisper LiveRecord > anywhere-transcript.log
+adb logcat -d -s Transcription QnnWhisper QwenAsr HtpWhisper LiveRecord > anywhere-transcript.log
 ```
 
 Open an [issue](https://github.com/dan-el-7/anywhere-transcript/issues) with what you did, your phone model, and the log.
@@ -57,9 +58,10 @@ How the engines, the NPU path and the models fit together is in [docs/TECHNICAL.
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) by Georgi Gerganov and contributors, the CPU/GPU engine and the ggml models.
 - [Whisper](https://github.com/openai/whisper) by OpenAI, the model underneath all of it.
 - [Qualcomm AI Hub](https://huggingface.co/qualcomm/Whisper-Large-V3-Turbo) for the precompiled Whisper Turbo NPU packages.
+- [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) by the Qwen team (Apache-2.0); the app's NPU builds of it are on [Hugging Face](https://huggingface.co/dan-el-7/qwen3-asr-0.6b-qnn).
 - [whisper-htp-android](https://github.com/thedevguy/whisper-htp-android) by thedevguy (MIT), whose native QNN core this app vendors.
 
-Not affiliated with OpenAI or Qualcomm.
+Not affiliated with OpenAI, Alibaba/Qwen or Qualcomm.
 
 ## License
 

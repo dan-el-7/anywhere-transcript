@@ -10,10 +10,12 @@ import com.anywhere.transcript.audio.RateConverter
 import com.anywhere.transcript.audio.WavWriter
 import com.anywhere.transcript.data.DeviceTier
 import com.anywhere.transcript.data.Hexagon
+import com.anywhere.transcript.data.ModelCatalog
 import com.anywhere.transcript.data.ModelInfo
 import com.anywhere.transcript.data.ModelRepository
 import com.anywhere.transcript.data.SettingsRepository
 import com.anywhere.transcript.engine.QnnWhisperEngine
+import com.anywhere.transcript.engine.QwenAsrEngine
 import com.anywhere.transcript.engine.WhisperEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,8 +100,14 @@ class LiveRecordingSession(
             val model: ModelInfo? = modelRepo.selectedOrDefault(s, detectTier())
             val hexArch = Hexagon.deviceArch()
             val qnnReady = hexArch != null && QnnWhisperEngine.modelsReady(context, hexArch)
-            val useQnn = qnnReady && (model?.id?.startsWith("qnn-turbo") == true || s.backendPref == "qnn")
-            if (useQnn) {
+            val useQwen = model?.id?.let { ModelCatalog.isQwenPackage(it) } == true
+            val useQnn = !useQwen && qnnReady && (model?.id?.startsWith("qnn-turbo") == true || s.backendPref == "qnn")
+            if (useQwen) {
+                if (!QwenAsrEngine.initIfNeeded(context, ModelCatalog.packageArch(model!!.id))) {
+                    _state.update { it.copy(error = "Qwen3-ASR couldn't start on the NPU (logcat tag QwenAsr).") }
+                    return false
+                }
+            } else if (useQnn) {
                 if (!QnnWhisperEngine.initIfNeeded(context, hexArch!!)) {
                     _state.update { it.copy(error = "QNN init failed — see logcat (tag QnnWhisper).") }
                     return false
@@ -135,6 +143,10 @@ class LiveRecordingSession(
         }
     }
 
+    /** Set by the capture loop: live chunks run on Qwen3-ASR. */
+    @Volatile
+    private var liveUsesQwen = false
+
     /** whisper.cpp context created at preload; reused by the capture loop. */
     @Volatile
     private var warmCtx: Long = 0L
@@ -165,8 +177,10 @@ class LiveRecordingSession(
             val model: ModelInfo? = modelRepo.selectedOrDefault(s, detectTier())
             val hexArch = Hexagon.deviceArch()
             val qnnReady = hexArch != null && QnnWhisperEngine.modelsReady(context, hexArch)
-            val useQnn = qnnReady && (model?.id?.startsWith("qnn-turbo") == true || s.backendPref == "qnn")
-            val ctxHandle = warmCtx // 0 on the QNN path
+            val useQwen = model?.id?.let { ModelCatalog.isQwenPackage(it) } == true
+            val useQnn = !useQwen && qnnReady && (model?.id?.startsWith("qnn-turbo") == true || s.backendPref == "qnn")
+            liveUsesQwen = useQwen
+            val ctxHandle = warmCtx // 0 on the NPU paths
 
             // ---- AudioRecord setup
             val minBuf = AudioRecord.getMinBufferSize(
@@ -315,7 +329,22 @@ class LiveRecordingSession(
         if (chunk.isEmpty()) return
         runCatching {
             val baseText = _state.value.liveText.trim()
-            if (useQnn) {
+            if (liveUsesQwen) {
+                val pcm = FloatArray(chunk.size) { j -> chunk[j] / 32768f }
+                val text = QwenAsrEngine.transcribeWindow(
+                    pcm,
+                    language,
+                    onPartialText = { chunkText ->
+                        val currentText = if (baseText.isEmpty()) chunkText.trim() else "$baseText ${chunkText.trim()}"
+                        _state.update { st -> st.copy(liveText = currentText) }
+                    },
+                    isCancelled = { stopping.get() },
+                )
+                if (text.isNotBlank()) {
+                    val finalText = if (baseText.isEmpty()) text.trim() else "$baseText ${text.trim()}"
+                    _state.update { st -> st.copy(liveText = finalText) }
+                }
+            } else if (useQnn) {
                 val pcm = FloatArray(chunk.size) { j -> chunk[j] / 32768f }
                 val text = QnnWhisperEngine.transcribeWindow(
                     context,

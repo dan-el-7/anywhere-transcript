@@ -2,6 +2,7 @@ package com.anywhere.transcript.data
 
 import android.content.Context
 import com.anywhere.transcript.engine.QnnWhisperEngine
+import com.anywhere.transcript.engine.QwenAsrEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -96,21 +97,27 @@ class ModelRepository(
         if (ModelCatalog.isQnnPackage(modelId)) {
             // the zip is deleted after extraction; the extracted per-arch dir is
             // the real state (v79's files must not mark v73 downloaded)
-            return QnnWhisperEngine.modelsReady(appContext, archOf(modelId))
+            return packageReady(modelId)
         }
         val f = modelFile(modelId)
         return f.exists() && f.length() > 1_000_000
     }
 
-    private fun archOf(modelId: String): String = modelId.removePrefix("qnn-turbo-")
+    private fun archOf(modelId: String): String = ModelCatalog.packageArch(modelId)
+
+    private fun packageReady(modelId: String): Boolean =
+        if (ModelCatalog.isQwenPackage(modelId)) QwenAsrEngine.modelsReady(appContext, archOf(modelId))
+        else QnnWhisperEngine.modelsReady(appContext, archOf(modelId))
 
     fun diskUsageBytes(): Long {
         // ggml models live in internal files/models, QNN context binaries in
         // the *external* files/qnn (see QnnWhisperEngine) — counting only one
         // of them under-reports by gigabytes.
-        val qnnDir = File(appContext.getExternalFilesDir(null), "qnn")
+        val ext = appContext.getExternalFilesDir(null)
         return dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() } +
-            qnnDir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+            listOf("qnn", "qwen").sumOf { sub ->
+                File(ext, sub).walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+            }
     }
 
     fun downloadedModels(): List<ModelInfo> {
@@ -206,9 +213,13 @@ class ModelRepository(
                             part.delete()
                         }
                         if (ModelCatalog.isQnnPackage(model.id)) {
-                            extractQnnPackage(dst, archOf(model.id))
+                            if (ModelCatalog.isQwenPackage(model.id)) {
+                                extractQwenPackage(dst, archOf(model.id))
+                            } else {
+                                extractQnnPackage(dst, archOf(model.id))
+                            }
                             dst.delete() // 2GB zip no longer needed once extracted
-                            if (!QnnWhisperEngine.modelsReady(appContext, archOf(model.id))) {
+                            if (!packageReady(model.id)) {
                                 throw IOException("Package is missing the encoder/decoder files")
                             }
                         }
@@ -259,7 +270,10 @@ class ModelRepository(
         val dst = modelFile(modelId)
         dst.delete()
         File(dir, dst.name + ".part").delete()
-        if (ModelCatalog.isQnnPackage(modelId)) {
+        if (ModelCatalog.isQwenPackage(modelId)) {
+            QwenAsrEngine.release()
+            QwenAsrEngine.deleteExtracted(appContext, archOf(modelId))
+        } else if (ModelCatalog.isQnnPackage(modelId)) {
             QnnWhisperEngine.deleteExtracted(appContext, archOf(modelId))
         }
         setState(modelId) {
@@ -275,6 +289,21 @@ class ModelRepository(
                 val entry = zis.nextEntry ?: break
                 val name = entry.name.substringAfterLast('/')
                 if (name in setOf("encoder.onnx", "encoder_qairt_context.bin", "decoder.onnx", "decoder_qairt_context.bin")) {
+                    File(outDir, name).outputStream().use { zis.copyTo(it) }
+                }
+                zis.closeEntry()
+            }
+        }
+    }
+
+    /** Extracts a Qwen3-ASR package's files (flat names, see QwenAsrEngine.FILES) into qwen/<arch>. */
+    private fun extractQwenPackage(zipFile: File, arch: String) {
+        val outDir = QwenAsrEngine.modelDir(appContext, arch).apply { mkdirs() }
+        java.util.zip.ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                val name = entry.name.substringAfterLast('/')
+                if (!entry.isDirectory && name in QwenAsrEngine.FILES) {
                     File(outDir, name).outputStream().use { zis.copyTo(it) }
                 }
                 zis.closeEntry()

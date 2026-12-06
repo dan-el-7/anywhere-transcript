@@ -62,8 +62,11 @@ fun rememberEngineSummary(vm: AppViewModel): EngineSummary {
         if (!optedIn) null else vm.backends.firstOrNull { it.isGpu }
     }
 
-    val usesQnn = selected?.id?.startsWith("qnn-turbo") == true || settings.backendPref == "qnn"
+    val usesQwen = selected?.id?.let { com.anywhere.transcript.data.ModelCatalog.isQwenPackage(it) } == true
+    val usesQnn = !usesQwen && (selected?.id?.startsWith("qnn-turbo") == true || settings.backendPref == "qnn")
     return when {
+        usesQwen ->
+            EngineSummary("Qwen3-ASR", "NPU · ${Hexagon.chipName(Hexagon.socModel()) ?: hexArch ?: "Snapdragon"}", true, false)
         usesQnn && hexArch != null && qnnReady ->
             EngineSummary("Whisper Turbo", "NPU · ${Hexagon.chipName(Hexagon.socModel()) ?: hexArch}", true, false)
         usesQnn && hexArch != null ->

@@ -11,6 +11,7 @@ can actually use:
 | Engine | Status | Notes |
 |---|---|---|
 | **QNN (Hexagon NPU)** | ✅ Works well | Whisper Turbo fp16 as precompiled context binaries (~2 GB/arch, Snapdragon 8 Gen 1 → 8 Elite Gen 5); ~7× realtime on 8 Elite |
+| **Qwen3-ASR (QNN, beta)** | 🧪 Beta | Qwen3-ASR-0.6B fp16, static graphs compiled per arch (~1.9 GB zip); about 8× realtime on 8 Elite in AI Hub profiling |
 | **CPU** | ✅ Works everywhere | Including non-Qualcomm SoCs; slower for large models |
 | **OpenCL / Vulkan GPU** | ⚠️ Opt-in, iffy | Some Adreno drivers abort uncatchably, so OpenCL stays off unless explicitly picked |
 
@@ -127,11 +128,35 @@ AI Hub exports, and they are *not* the standard ones:
 Wrong ids here don't crash — every decode step yields nothing (or EOT
 immediately) and transcriptions come back **empty** while looking fast.
 
+### Qwen3-ASR engine (`QwenAsrEngine`)
+
+Package = one zip per Hexagon arch on Hugging Face
+(`dan-el-7/qwen3-asr-0.6b-qnn`, `qwen3asr-<arch>.zip`), extracted flat into
+`getExternalFilesDir()/qwen/<arch>/`: `encoder.onnx`/`encoder.bin`,
+`prefill.onnx`/`decode.onnx` (EPContext wrappers over ONE shared-weight
+`decoder.bin`, loaded with `ep.share_ep_contexts=1`), `embed_tokens.f16`
+(host-side embedding table, memory-mapped), `tokens.bin` (byte-level vocab for
+detokenizing), `qwen3asr.json`.
+
+- Audio runs in 24 s windows; features come from the same native mel as
+  Whisper (`HtpWhisper.nativeMel`). Mel frames past the end of the audio must be
+  **0**, not the log-mel silence value.
+- Encoder: 8 s chunks, mel (1,128,800) + key_bias (1,104) → (1,104,1024).
+- Decoder: 512-token context. Prefill takes 128 tokens per call, decode takes 1
+  and returns the argmax token id. RoPE (θ=1e6), the additive mask and the KV
+  cache are handled on the host. The prefill graph has no last-layer past
+  inputs, so only feed the inputs the session actually declares.
+- Prompt: chat template with the audio embeddings spliced in after
+  `<|audio_start|>`. The transcript is the text after `<asr_text>`, and a forced
+  language appends `language <Name><asr_text>` to the prompt.
+- Model selection prefers the Qwen package over Whisper Turbo when both are
+  downloaded for this chip.
+
 ### Debugging
 
 logcat tags: `QnnWhisper` (engine), `HtpWhisper` (native decode/encode timings),
 `WhisperMel` (features), `Transcription` (pipeline), `LiveRecord` (mic +
-live chunks). A healthy run logs `encoder: ~630 ms on HTP` then
+live chunks), `QwenAsr` (Qwen engine timings). A healthy run logs `encoder: ~630 ms on HTP` then
 `decoder: N steps … tokens … avg_p=…`.
 
 In the app: *Settings → Compute backend* offers **QNN**, **GPU (opt-in)** and

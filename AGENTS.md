@@ -42,6 +42,7 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
 ## Storage layout on device (TWO roots — do not confuse)
 
 - ggml models: **internal** `filesDir/models/` (`ModelRepository.dir`).
+- Qwen3-ASR packages: **external** `getExternalFilesDir()/qwen/<arch>/`.
 - QNN context binaries: **external** `getExternalFilesDir()/qnn/<arch>/`
   (`QnnWhisperEngine`), 4 files: encoder/decoder `.onnx` + `*_qairt_context.bin`.
 - `diskUsageBytes()` must sum BOTH. Past bug: counted one root only.
@@ -87,6 +88,14 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
 - Special-token ids are hardcoded constants, NOT vocab lookups (AI Hub vocab
   stores specials as empty entries): SOT=50258, TRANSCRIBE=50360 (turbo),
   NOTIMESTAMPS=50364, langs from 50259. Wrong ids → fast but EMPTY output.
+
+- **Qwen3-ASR (beta, v0.2.20)**: second NPU engine (`QwenAsrEngine`), model ids
+  `qwen3asr-<arch>`, zips hosted at HF `dan-el-7/qwen3-asr-0.6b-qnn`, extracted
+  to external `qwen/<arch>/` (a THIRD storage root — `diskUsageBytes()` sums it
+  too). Routing is model-based like QNN Whisper (`ModelCatalog.isQwenPackage`;
+  `isQnnPackage` = either family). Windows are 24 s. Prefill graph lacks
+  `past_key/value_27` inputs — feed only declared inputs. Never ship 8-bit
+  builds (W8A16 produced garbage; owner rule: no quantization that costs >1 pt WER).
 
 ## Settings / DataStore
 

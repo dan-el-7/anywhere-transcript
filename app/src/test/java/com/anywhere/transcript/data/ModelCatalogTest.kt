@@ -12,7 +12,11 @@ class ModelCatalogTest {
         val ids = ModelCatalog.all.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
         ModelCatalog.all.forEach { m ->
-            if (ModelCatalog.isQnnPackage(m.id)) {
+            if (ModelCatalog.isQwenPackage(m.id)) {
+                assertTrue(m.file.endsWith(".zip"))
+                assertTrue(m.url.startsWith("https://huggingface.co/dan-el-7/qwen3-asr-0.6b-qnn/resolve/main/"))
+                assertTrue(m.url.endsWith(m.file))
+            } else if (ModelCatalog.isQnnPackage(m.id)) {
                 assertTrue(m.file.endsWith(".zip"))
                 assertTrue(m.url.startsWith("https://qaihub-public-assets.s3.us-west-2.amazonaws.com/"))
                 assertTrue(m.url.endsWith(".zip"))

@@ -78,6 +78,29 @@ object ModelCatalog {
         qnnModel("v75", "qualcomm_snapdragon_8gen3", "Snapdragon 8 Gen 3", 2018865656L),
         qnnModel("v79", "qualcomm_snapdragon_8_elite_for_galaxy", "Snapdragon 8 Elite", 2016549535L),
         qnnModel("v81", "qualcomm_snapdragon_8_elite_gen5_for_galaxy", "Snapdragon 8 Elite Gen 5", 2016742045L),
+        // ---- Qwen3-ASR-0.6B (fp16) NPU packages, built for this app (see the HF repo's card) ----
+        qwenModel("v69", "Snapdragon 8 Gen 1 / 8+ Gen 1"),
+        qwenModel("v73", "Snapdragon 8 Gen 2 / 8s Gen 3"),
+        qwenModel("v75", "Snapdragon 8 Gen 3"),
+        qwenModel("v79", "Snapdragon 8 Elite"),
+        qwenModel("v81", "Snapdragon 8 Elite Gen 5"),
+    )
+
+    const val QWEN_REPO = "https://huggingface.co/dan-el-7/qwen3-asr-0.6b-qnn/resolve/main"
+
+    /** Qwen3-ASR-0.6B on the NPU: encoder + weight-shared decoder context binaries for one Hexagon arch. */
+    private fun qwenModel(arch: String, socLabel: String): ModelInfo = ModelInfo(
+        id = "qwen3asr-$arch",
+        file = "qwen3asr-$arch.zip",
+        sizeBytes = 1_850L * MB,
+        tier = DeviceTier.FLAGSHIP,
+        multilingual = true,
+        params = "0.6B",
+        note = "NPU · 30 languages",
+        explicitUrl = "$QWEN_REPO/qwen3asr-$arch.zip",
+        qnnArch = arch,
+        socLabel = socLabel,
+        labelOverride = "Qwen3-ASR",
     )
 
     /** Qualcomm AI Hub precompiled Whisper-Large-V3-Turbo (fp16) for a Hexagon arch. */
@@ -96,11 +119,15 @@ object ModelCatalog {
             explicitUrl = url,
             qnnArch = arch,
             socLabel = socLabel,
-            labelOverride = "Whisper Turbo · NPU ($arch)",
+            labelOverride = "Whisper Turbo",
         )
     }
 
-    val qnnModels: List<ModelInfo> = all.filter { it.qnnArch != null }
+    /** Whisper Turbo NPU packages (Qualcomm AI Hub). */
+    val qnnModels: List<ModelInfo> = all.filter { it.id.startsWith("qnn-turbo-") }
+
+    /** Qwen3-ASR NPU packages. */
+    val qwenModels: List<ModelInfo> = all.filter { isQwenPackage(it.id) }
 
     val byId: Map<String, ModelInfo> = all.associateBy { it.id }
 
@@ -111,8 +138,17 @@ object ModelCatalog {
         DeviceTier.FLAGSHIP to "large-v3-turbo-q8_0",
     )
 
-    /** Detects a QNN context-binary package entry (zip, extracted for the NPU engine). */
-    fun isQnnPackage(modelId: String): Boolean = modelId.startsWith("qnn-turbo")
+    /** Whisper Turbo context-binary package (runs on QnnWhisperEngine). */
+    fun isWhisperQnnPackage(modelId: String): Boolean = modelId.startsWith("qnn-turbo-")
+
+    /** Qwen3-ASR context-binary package (runs on QwenAsrEngine). */
+    fun isQwenPackage(modelId: String): Boolean = modelId.startsWith("qwen3asr-")
+
+    /** Any NPU package (zip extracted per arch; never a whisper.cpp model). */
+    fun isQnnPackage(modelId: String): Boolean = isWhisperQnnPackage(modelId) || isQwenPackage(modelId)
+
+    /** Hexagon arch of an NPU package id ("qwen3asr-v79" → "v79"). */
+    fun packageArch(modelId: String): String = modelId.substringAfterLast('-')
 
     /**
      * The model to use, in order: manual selection if downloaded → tier
@@ -131,6 +167,8 @@ object ModelCatalog {
         }
         // Automatic: this chip's NPU package beats any CPU model when it's here
         // (it runs on the QNN engine, never as a whisper.cpp model)
+        // Qwen3-ASR first: more accurate than Whisper Turbo at about the same NPU speed
+        hexagonArch?.let { byId["qwen3asr-$it"] }?.let { if (isDownloaded(it.id)) return it }
         hexagonArch?.let { byId["qnn-turbo-$it"] }?.let { if (isDownloaded(it.id)) return it }
         recommendedFor(tier).let { if (isDownloaded(it.id)) return it }
         return all.firstOrNull { !isQnnPackage(it.id) && isDownloaded(it.id) }

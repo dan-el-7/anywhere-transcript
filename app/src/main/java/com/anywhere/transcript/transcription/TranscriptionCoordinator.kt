@@ -13,6 +13,7 @@ import com.anywhere.transcript.data.SettingsRepository
 import com.anywhere.transcript.data.db.HistoryEntry
 import com.anywhere.transcript.engine.BackendDevice
 import com.anywhere.transcript.engine.QnnWhisperEngine
+import com.anywhere.transcript.engine.QwenAsrEngine
 import com.anywhere.transcript.engine.TranscriptionCallback
 import com.anywhere.transcript.engine.WhisperEngine
 import kotlinx.coroutines.CancellationException
@@ -76,15 +77,34 @@ class TranscriptionCoordinator(
             val model: ModelInfo? = modelRepo.selectedOrDefault(s, tier)
             val hexArch = com.anywhere.transcript.data.Hexagon.deviceArch()
             val qnnReadyHere = hexArch != null && QnnWhisperEngine.modelsReady(context, hexArch)
-            val useQnn = backendOverride == "qnn" ||
-                model?.id?.startsWith("qnn-turbo") == true ||
-                (s.backendPref == "qnn" && qnnReadyHere)
+            // A Qwen3-ASR package always runs on its own engine, whatever the backend pref
+            val useQwen = model?.id?.let { com.anywhere.transcript.data.ModelCatalog.isQwenPackage(it) } == true
+            val useQnn = !useQwen && (
+                backendOverride == "qnn" ||
+                    model?.id?.startsWith("qnn-turbo") == true ||
+                    (s.backendPref == "qnn" && qnnReadyHere)
+                )
             var modelLabel: String
             var modelId: String
             var qnnArch = ""
             // Whisper-engine model path; stays null on the QNN path.
             var modelPath: String? = null
-            if (useQnn) {
+            if (useQwen) {
+                qnnArch = com.anywhere.transcript.data.ModelCatalog.packageArch(model!!.id)
+                if (!QwenAsrEngine.modelsReady(context, qnnArch)) {
+                    bus.update {
+                        it.copy(
+                            phase = JobPhase.ERROR,
+                            fileName = displayName,
+                            error = "Qwen3-ASR files for this chip aren't downloaded. Get them from the Models tab.",
+                            modelMissing = true,
+                        )
+                    }
+                    return
+                }
+                modelId = model.id
+                modelLabel = model.label
+            } else if (useQnn) {
                 qnnArch = model?.id?.removePrefix("qnn-turbo-")?.takeIf { it != model?.id }
                     ?: (hexArch ?: "v79")
                 if (!QnnWhisperEngine.modelsReady(context, qnnArch)) {
@@ -133,7 +153,8 @@ class TranscriptionCoordinator(
                 modelPath = modelRepo.modelFile(m.id).absolutePath
             }
 
-            var backend = if (useQnn) null else pickBackend(s.backendPref)
+            val onNpu = useQnn || useQwen
+            var backend = if (onNpu) null else pickBackend(s.backendPref)
             bus.update {
                 it.copy(
                     phase = JobPhase.PREPARING,
@@ -146,7 +167,7 @@ class TranscriptionCoordinator(
             Log.i(TAG, "job start: model=$modelId backend=${backend?.name ?: "QNN"} pref=${s.backendPref} tier=$tier")
 
             var ctx = 0L
-            if (!useQnn) {
+            if (!onNpu) {
                 ctx = WhisperEngine.createContext(
                     modelPath!!,
                     backend!!.name,
@@ -175,6 +196,12 @@ class TranscriptionCoordinator(
                     return
                 }
             }
+            if (useQwen && !QwenAsrEngine.initIfNeeded(context, qnnArch)) {
+                bus.update {
+                    it.copy(phase = JobPhase.ERROR, error = "Qwen3-ASR couldn't start on the NPU (logcat tag QwenAsr).")
+                }
+                return
+            }
             if (useQnn && !QnnWhisperEngine.initIfNeeded(context, qnnArch)) {
                 bus.update {
                     it.copy(phase = JobPhase.ERROR, error = "QNN init failed — see logcat (tag QnnWhisper).")
@@ -195,7 +222,8 @@ class TranscriptionCoordinator(
                 // 30 s windows on every engine: whisper decodes in 30 s chunks
                 // anyway, progress moves per window, and a window the decoder
                 // gets stuck on (see STALL_MS) costs at most 30 s of audio.
-                val windowSec = 30
+                // Qwen3-ASR's decoder context holds 24 s of audio per pass
+                val windowSec = if (useQwen) QwenAsrEngine.WINDOW_SEC else 30
                 val totalMs = opened.durationMs
                 var windowStartMs = 0L
 
@@ -211,7 +239,23 @@ class TranscriptionCoordinator(
                         )
                     }
 
-                    if (useQnn) {
+                    if (useQwen) {
+                        val windowText = QwenAsrEngine.transcribeWindow(
+                            window,
+                            s.language.ifBlank { "auto" },
+                            onPartialText = { partial ->
+                                val currentText = if (text.isEmpty()) partial.trim() else "${text.toString().trim()} ${partial.trim()}"
+                                bus.update { it.copy(partialText = currentText) }
+                            },
+                            isCancelled = { TranscriptionBus.cancelRequested },
+                        )
+                        if (TranscriptionBus.cancelRequested) break
+                        if (windowText.isNotEmpty()) {
+                            segments.add(TranscriptSegment(windowStartMs, windowStartMs + windowMs, windowText))
+                            text.append(windowText).append(' ')
+                        }
+                        bus.update { it.copy(partialText = text.toString().trim()) }
+                    } else if (useQnn) {
                         // live partials stream into the UI; the authoritative window
                         // text is appended once the window's decode finishes
                         val windowText = QnnWhisperEngine.transcribeWindow(
