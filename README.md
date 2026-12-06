@@ -28,6 +28,9 @@ Long files keep going in the background, and you'll get a notification when the 
   - **Qwen3-ASR** is the other NPU option there (~1.9 GB, 30 languages) and the app's best pick: more accurate than Whisper, at about 4× realtime on the 8 Elite (Whisper Turbo is about 7×).
 - **Everything else:** a `q8_0` model for your phone's tier (base for 4 GB of RAM, small for 8 GB, Large-v3 Turbo for 16 GB). These run on the CPU.
 
+Translate to English works with every model once you download the **Translator** in Models
+(Qwen3-1.7B on the NPU, ~4 GB, Snapdragon 8 Elite for now). Without it, only Whisper models translate, and Whisper Turbo does it poorly.
+
 Settings lets you choose the language, translate to English, and pick the compute backend (Auto, QNN, GPU or CPU). If the chosen backend fails to start, it falls back to the CPU on its own.
 
 ## If something goes wrong

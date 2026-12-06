@@ -101,6 +101,12 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
   builds (W8A16 produced garbage; owner rule: no quantization that costs >1 pt WER).
   `qnn-runtime` must be ≥ the QAIRT version the packages were compiled with
   (2.51), or session creation fails with QNN error 5000.
+- **Translator (since v0.2.27)**: `TranslatorEngine`, Qwen3-1.7B fp16 in 4 parts on the
+  NPU, ids `qwen3mt-<arch>` (in `ModelCatalog.translators`, NOT in `all`: never a speech
+  model), HF `dan-el-7/qwen3-1.7b-qnn`, extracted to external `translator/<arch>/` (a
+  FOURTH storage root). Only archs in `TRANSLATOR_ARCHS` are listed. Coordinator: when
+  translate is on, the language isn't English and the package is downloaded, the speech
+  engine runs plain transcription and the translator runs afterwards.
 
 ## Settings / DataStore
 

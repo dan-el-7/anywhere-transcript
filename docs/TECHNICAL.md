@@ -161,6 +161,25 @@ detokenizing), `qwen3asr.json`.
   NPU. If native init fails, the Kotlin path in `QwenAsrEngine` does the same
   work through the Java API, which is slower because it copies the cache on every run.
 
+### Translator (`TranslatorEngine`)
+
+"Translate to English" after any engine: Qwen3-1.7B (fp16) on the NPU, one zip per
+Hexagon arch on Hugging Face (`dan-el-7/qwen3-1.7b-qnn`, `qwen3mt-<arch>.zip`),
+extracted flat into `getExternalFilesDir()/translator/<arch>/`.
+
+- The 28 layers are 4 parts of 7. Each part is a prefill + decode pair sharing one
+  context binary (`p<i>.bin`). Parts 0–2 hand the hidden state to the next part;
+  part 3's decode returns the greedy token. Same 512-slot cache, 128-token prefill
+  and host-side RoPE/mask as Qwen3-ASR, run by the same native runner
+  (`QwenNative`, `qwen_htp.cpp`), which takes any number of parts.
+- Tokenizing is done in Kotlin (`QwenBpe`: NFC, Qwen2 pre-tokenizer regex,
+  byte-level BPE from `tokens.bin` + `merges.bin`). The prompt is Qwen's chat
+  template with thinking off; ids come from `qwen3mt.json`.
+- Text goes in pieces of at most 200 tokens, cut at sentence ends. The coordinator
+  releases the speech engine first, then loads the translator, then releases it.
+- When the translator is downloaded it is used for every model, Whisper included.
+  Without it, Whisper falls back to its own translate task (weak on Turbo).
+
 ### Debugging
 
 logcat tags: `QnnWhisper` (engine), `HtpWhisper` (native decode/encode timings),

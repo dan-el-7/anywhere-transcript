@@ -89,6 +89,9 @@ object ModelCatalog {
     const val QWEN_REPO = "https://huggingface.co/dan-el-7/qwen3-asr-0.6b-qnn/resolve/main"
     const val TRANSLATOR_REPO = "https://huggingface.co/dan-el-7/qwen3-1.7b-qnn/resolve/main"
 
+    /** Hexagon archs whose translator package is published. */
+    private val TRANSLATOR_ARCHS = setOf("v79")
+
     /**
      * Translator packages (Qwen3-1.7B fp16 on the NPU), one per Hexagon arch. Not speech models:
      * kept out of [all] so they're never picked for transcription.
@@ -96,7 +99,7 @@ object ModelCatalog {
     val translators: List<ModelInfo> = listOf(
         "v69" to "Snapdragon 8 Gen 1 / 8+ Gen 1", "v73" to "Snapdragon 8 Gen 2 / 8s Gen 3",
         "v75" to "Snapdragon 8 Gen 3", "v79" to "Snapdragon 8 Elite", "v81" to "Snapdragon 8 Elite Gen 5",
-    ).map { (arch, soc) ->
+    ).filter { it.first in TRANSLATOR_ARCHS }.map { (arch, soc) ->
         ModelInfo(
             id = "qwen3mt-$arch",
             file = "qwen3mt-$arch.zip",
