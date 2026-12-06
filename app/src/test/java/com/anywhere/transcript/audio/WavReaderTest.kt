@@ -55,6 +55,25 @@ class WavReaderTest {
         assertEquals(frames, decoded)
     }
 
+    @Test
+    fun `stops at the end of the data chunk and ignores trailing metadata`() {
+        val frames = 400
+        val samples = ShortArray(frames) { 1000 }
+        // a LIST chunk after the audio, as many recorders write
+        val trailer = "LIST".toByteArray() + byteArrayOf(16, 0, 0, 0) + ByteArray(16) { 0x7F }
+        val wav = buildWav(16000, 1, 16, samples) + trailer
+
+        val data = WavReader.readAll(ByteArrayInputStream(wav))!!
+        assertEquals(frames, data.mono.size)
+    }
+
+    @Test
+    fun `rejects a truncated fmt chunk`() {
+        val wav = "RIFF".toByteArray() + ByteArray(4) + "WAVE".toByteArray() +
+            "fmt ".toByteArray() + byteArrayOf(8, 0, 0, 0) + ByteArray(8)
+        assertNull(WavReader.readAll(ByteArrayInputStream(wav)))
+    }
+
     /** Minimal canonical RIFF writer for tests. */
     private fun buildWav(sampleRate: Int, channels: Int, bits: Int, samples: ShortArray): ByteArray {
         val out = ByteArrayOutputStream()

@@ -188,11 +188,10 @@ object QnnWhisperEngine {
         onPartialText: (String) -> Unit = {},
         isCancelled: () -> Boolean = { false },
     ): String {
-        if (handle == 0L) {
-            Log.e(TAG, "transcribeWindow before init")
-            return ""
-        }
-        val v = vocab ?: return ""
+        // Failures throw: returning "" made a rejected context binary or an
+        // OOM look like a silent recording that "finished" with no text.
+        if (handle == 0L) throw IllegalStateException("NPU engine isn't loaded")
+        val v = vocab ?: throw IllegalStateException("NPU vocabulary isn't loaded")
 
         try {
             partialSink = onPartialText
@@ -204,7 +203,11 @@ object QnnWhisperEngine {
             } else clipped
 
             val mel = HtpWhisper.nativeMel(padded, fp16Out = true)
-                ?: run { Log.e(TAG, "mel failed"); return "" }
+                ?: run {
+                    Log.e(TAG, "mel failed")
+                    if (isCancelled()) return ""
+                    throw IllegalStateException("NPU audio preprocessing failed")
+                }
 
             val langId = if (translate) LANG_FIRST else langToken(languageIso)
             // Empirically (see probe logs 09-07): this AI Hub export ignores the
@@ -219,7 +222,11 @@ object QnnWhisperEngine {
 
             val metrics = FloatArray(4)
             val tokens = HtpWhisper.nativeTranscribe(handle, mel, prompt, metrics)
-                ?: run { Log.e(TAG, "transcribe failed (metrics no_speech=${metrics.getOrElse(1) { 0f }})"); return "" }
+                ?: run {
+                    Log.e(TAG, "transcribe failed (metrics no_speech=${metrics.getOrElse(1) { 0f }})")
+                    if (isCancelled()) return ""
+                    throw IllegalStateException("The NPU couldn't run this model. Try a CPU model in Models.")
+                }
 
             val text = v.decode(tokens).trim()
             Log.d(TAG, "window: ${tokens.size} tokens, no_speech=${"%.3f".format(metrics.getOrElse(1) { 0f })}")

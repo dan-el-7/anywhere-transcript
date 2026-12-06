@@ -31,11 +31,20 @@ class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var collector: Job? = null
-    private var foregroundStarted = false
+    // Reset whenever foreground is dropped: a start that arrives before this
+    // instance is destroyed must call startForeground() again, or Android 12+
+    // throws ForegroundServiceDidNotStartInTimeException.
+    @Volatile private var foregroundStarted = false
     private var lastNotifiedProgress = -1
+    @Volatile private var lastStartId = 0
 
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
+
+    private fun leaveForeground() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        foregroundStarted = false
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,8 +66,9 @@ class DownloadService : Service() {
                 if (active.isEmpty()) {
                     releaseLocks()
                     if (foregroundStarted) {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
+                        leaveForeground()
+                        // only stop if no newer start (a new download) arrived meanwhile
+                        stopSelf(lastStartId)
                     }
                     return@collect
                 }
@@ -86,6 +96,7 @@ class DownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         // startForegroundService contract: foreground must be established even if
         // the state collector hasn't seen a download yet.
         startForegroundCompat()

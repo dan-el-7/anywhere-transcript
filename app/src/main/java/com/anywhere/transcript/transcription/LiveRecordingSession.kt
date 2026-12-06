@@ -18,6 +18,8 @@ import com.anywhere.transcript.engine.WhisperEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -289,7 +291,13 @@ class LiveRecordingSession(
             runCatching { wav?.close() }
             runCatching { recorder?.stop() }
             runCatching { recorder?.release() }
-            transcribingJob?.cancel()
+            // An exception can leave a chunk decoding on Dispatchers.Default.
+            // Wait for it (the native call can't be interrupted) before the
+            // context below is freed, or that decode runs on freed memory.
+            stopping.set(true)
+            chunkChannel?.close()
+            withContext(NonCancellable) { transcribingJob?.cancelAndJoin() }
+            transcribingJob = null
             // any path that escapes the loop (exception before stop) must
             // still release the preloaded whisper.cpp context
             if (warmCtx != 0L) {
@@ -335,7 +343,7 @@ class LiveRecordingSession(
                     }
                     override fun shouldContinue(): Boolean = !stopping.get()
                 }
-                WhisperEngine.transcribe(ctxHandle, pcm, language, translate, cb)
+                WhisperEngine.transcribe(ctxHandle, pcm, WhisperEngine.whisperLanguage(language), translate, cb)
                 val chunkText = sb.toString().trim()
                 if (chunkText.isNotBlank()) {
                     val finalText = if (baseText.isEmpty()) chunkText else "$baseText $chunkText"

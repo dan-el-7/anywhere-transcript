@@ -142,7 +142,8 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
   `ListItemDefaults.segmentedShapes(i, n)` with `SegmentedGap` spacing; top bars =
   `ExpressiveTopBar` (LargeFlexibleTopAppBar, exitUntilCollapsed + nestedScroll);
   buttons pass `shapes = ButtonDefaults.shapes()`; single-choice rows = connected
-  `ToggleButton`s; progress = wavy indicators; nav = `ShortNavigationBar`.
+  `ToggleButton`s; progress = wavy indicators; nav = `PillNavBar` (floating pill, tap or
+  slide across to switch tabs; gesture ported from ratiod-android's nav pill).
 - LazyColumn spacing is uniform 8dp — do NOT add per-item top paddings
   (that stacking caused the oversized gaps before).
 

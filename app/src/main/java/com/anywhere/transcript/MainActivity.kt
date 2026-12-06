@@ -177,32 +177,16 @@ private fun AppRoot(vm: AppViewModel, pendingShare: MutableStateFlow<MainActivit
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (!showSettings) {
-                androidx.compose.material3.ShortNavigationBar {
-                    androidx.compose.material3.ShortNavigationBarItem(
-                        selected = tab == 0,
-                        onClick = { tab = 0 },
-                        icon = { Icon(painterResource(R.drawable.ic_wave), contentDescription = null) },
-                        label = { Text("Transcribe") },
-                    )
-                    androidx.compose.material3.ShortNavigationBarItem(
-                        selected = tab == 1,
-                        onClick = { tab = 1 },
-                        icon = { Icon(painterResource(R.drawable.ic_mic), contentDescription = null) },
-                        label = { Text("Record") },
-                    )
-                    androidx.compose.material3.ShortNavigationBarItem(
-                        selected = tab == 2,
-                        onClick = { tab = 2 },
-                        icon = { Icon(painterResource(R.drawable.ic_layers), contentDescription = null) },
-                        label = { Text("Models") },
-                    )
-                    androidx.compose.material3.ShortNavigationBarItem(
-                        selected = tab == 3,
-                        onClick = { tab = 3 },
-                        icon = { Icon(painterResource(R.drawable.ic_history), contentDescription = null) },
-                        label = { Text("History") },
-                    )
-                }
+                com.anywhere.transcript.ui.components.PillNavBar(
+                    tabs = listOf(
+                        com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_wave, "Transcribe"),
+                        com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_mic, "Record"),
+                        com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_layers, "Models"),
+                        com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_history, "History"),
+                    ),
+                    selected = tab,
+                    onSelect = { tab = it },
+                )
             }
         },
     ) { pad ->

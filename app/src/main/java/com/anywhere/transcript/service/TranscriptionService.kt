@@ -36,14 +36,21 @@ class TranscriptionService : Service() {
     /** Bus job this service keeps alive; terminal states of other jobs are ignored. */
     private val trackedJobId = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
     private var collector: Job? = null
-    private var foregroundStarted = false
+    // Reset whenever foreground is dropped: a start that arrives before this
+    // instance is destroyed must call startForeground() again, or Android 12+
+    // throws ForegroundServiceDidNotStartInTimeException.
+    @Volatile private var foregroundStarted = false
     private var lastNotifiedProgress = -1
-    @Volatile
-    private var lastStartId = 0
+    @Volatile private var lastStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
     private val pumpLock = Any()
 
     private lateinit var builder: NotificationCompat.Builder
+
+    private fun leaveForeground() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        foregroundStarted = false
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -100,7 +107,7 @@ class TranscriptionService : Service() {
                             pump()
                         } else {
                             runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
-                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            leaveForeground()
                             notifyFinished(st)
                             // only stop if no newer start arrived meanwhile
                             stopSelf(lastStartId)
@@ -124,7 +131,7 @@ class TranscriptionService : Service() {
         }
         val item = TranscriptionQueue.takeNext()
         if (item == null) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            leaveForeground()
             stopSelf(lastStartId)
             return@synchronized
         }
@@ -154,7 +161,7 @@ class TranscriptionService : Service() {
             }
             ACTION_START -> pump()
             else -> {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                leaveForeground()
                 stopSelf()
                 return START_NOT_STICKY
             }

@@ -276,7 +276,7 @@ class TranscriptionCoordinator(
                             }
                         }
 
-                        val ok = WhisperEngine.transcribe(ctx, window, s.language, s.translateToEnglish, cb)
+                        val ok = WhisperEngine.transcribe(ctx, window, WhisperEngine.whisperLanguage(s.language), s.translateToEnglish, cb)
                         val (peak, rms) = levels(window)
                         Log.i(
                             TAG,

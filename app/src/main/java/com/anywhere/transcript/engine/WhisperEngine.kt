@@ -57,6 +57,9 @@ object WhisperEngine {
 
     external fun isMultilingual(handle: Long): Boolean
 
+    /** Settings stores Norwegian as "nb" (Android's code); Whisper calls it "no". */
+    fun whisperLanguage(code: String): String = if (code == "nb") "no" else code
+
     /** Runs full transcription; returns false on failure or abort. */
     external fun transcribe(
         handle: Long,

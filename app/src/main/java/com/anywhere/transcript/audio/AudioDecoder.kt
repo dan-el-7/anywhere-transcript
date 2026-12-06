@@ -71,9 +71,11 @@ class AudioDecoder(private val context: Context) {
 
     private fun openWav(uri: Uri): Opened {
         val stream = DataInputStream(BufferedInputStream(context.contentResolver.openInputStream(uri)))
-        val header = WavReader.parseHeader(stream)
-            ?: throw IOException("Unsupported or corrupt WAV file")
-        wavStream = stream
+        val header = WavReader.parseHeader(stream) ?: run {
+            stream.close()
+            throw IOException("Unsupported or corrupt WAV file")
+        }
+        wavStream = DataInputStream(WavReader.dataStream(header, stream))
         wavHeader = header
         sourceRate = header.sampleRate
         sourceChannels = header.channels
@@ -111,7 +113,7 @@ class AudioDecoder(private val context: Context) {
             format.getLong(MediaFormat.KEY_DURATION) / 1000
         } else -1L
         sourceRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        sourceChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        sourceChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
         pcmFloat = format.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
             format.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
 
@@ -322,7 +324,7 @@ class AudioDecoder(private val context: Context) {
                     converter = RateConverter(newRate, 16000)
                 }
                 sourceRate = newRate
-                sourceChannels = newCh
+                sourceChannels = newCh.coerceAtLeast(1)
                 pcmFloat = newFloat
             }
             // INFO_TRY_AGAIN_LATER: just return; caller loops until EOS.

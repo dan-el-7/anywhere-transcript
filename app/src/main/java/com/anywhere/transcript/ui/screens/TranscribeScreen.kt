@@ -141,8 +141,14 @@ fun TranscribeScreen(
                 JobPhase.IDLE -> IdleContent(vm, onGoToModels, onPick)
                 JobPhase.PREPARING, JobPhase.DECODING, JobPhase.TRANSCRIBING -> ProgressContent(vm, ui, onPick)
                 JobPhase.DONE -> ResultContent(vm)
-                JobPhase.ERROR -> ErrorContent(ui, onGoToModels) { vm.dismissResult() }
-                JobPhase.CANCELLED -> CancelledContent(vm)
+                JobPhase.ERROR -> {
+                    ErrorContent(ui, onGoToModels) { vm.dismissResult() }
+                    BatchSummary(vm)
+                }
+                JobPhase.CANCELLED -> {
+                    CancelledContent(vm)
+                    BatchSummary(vm)
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -588,4 +594,14 @@ private fun FinishedTranscriptDialog(vm: AppViewModel, historyId: Long, onDismis
             }
         },
     )
+}
+
+/** The batch list under an error or cancel, so files that already finished stay reachable. */
+@Composable
+private fun BatchSummary(vm: AppViewModel) {
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    if (queue.size <= 1) return
+    var peekId by remember { mutableStateOf<Long?>(null) }
+    QueueCard(queue, onRemove = vm::removeFromQueue, onOpen = { peekId = it })
+    peekId?.let { id -> FinishedTranscriptDialog(vm, id) { peekId = null } }
 }

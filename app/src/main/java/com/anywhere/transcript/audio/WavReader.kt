@@ -41,6 +41,8 @@ object WavReader {
 
                 when (chunkId) {
                     "fmt " -> {
+                        // a PCM fmt chunk is at least 16 bytes; anything shorter is corrupt
+                        if (chunkSize < 16) return null
                         val fmt = ByteArray(chunkSize.toInt().coerceAtMost(64))
                         if (input.readNBytesCompat(fmt, fmt.size) < fmt.size) return null
                         val audioFormat = readLeShort(fmt, 0)
@@ -48,8 +50,12 @@ object WavReader {
                         val sampleRate = readLeInt(fmt, 4)
                         val bits = readLeShort(fmt, 14).toInt()
                         if (channels <= 0 || sampleRate <= 0 || bits <= 0 || bits % 8 != 0) return null
-                        val isFloat = audioFormat == 3 || (audioFormat == 0xFFFE && bits == 32)
-                        if (audioFormat != 1 && audioFormat != 3 && audioFormat != 0xFFFE) return null
+                        // WAVE_FORMAT_EXTENSIBLE: the real format is the first two bytes
+                        // of the SubFormat GUID at offset 24 (1 = PCM, 3 = float)
+                        val format = if (audioFormat == 0xFFFE && fmt.size >= 26) readLeShort(fmt, 24) else audioFormat
+                        if (format != 1 && format != 3) return null
+                        val isFloat = format == 3
+                        if (isFloat && bits != 32) return null
                         if (chunkSize > fmt.size) {
                             val remaining = chunkSize - fmt.size
                             var skipped = 0L
@@ -92,6 +98,38 @@ object WavReader {
         }
     }
 
+    /**
+     * The audio bytes of the data chunk only: reading stops at its end, so
+     * trailing chunks (LIST, id3, ...) never get decoded as audio. A size of 0
+     * or 0xFFFFFFFF (a streaming writer that never patched the header) means
+     * "to the end of the file".
+     */
+    fun dataStream(header: Header, input: InputStream): InputStream {
+        val size = header.dataBytes
+        if (size <= 0L || size >= 0xFFFFFFFFL) return input
+        return object : java.io.FilterInputStream(input) {
+            private var left = size
+            override fun read(): Int {
+                if (left <= 0) return -1
+                val b = super.read()
+                if (b >= 0) left--
+                return b
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (left <= 0) return -1
+                val n = super.read(b, off, minOf(len.toLong(), left).toInt())
+                if (n > 0) left -= n
+                return n
+            }
+            override fun skip(n: Long): Long {
+                val s = super.skip(minOf(n, left))
+                left -= s
+                return s
+            }
+            override fun available(): Int = minOf(super.available().toLong(), left).toInt()
+        }
+    }
+
     /** Decodes at most [frames] frames from a data stream into mono floats. */
     fun decodeChunk(header: Header, input: InputStream, frames: Int): FloatArray {
         val bytesPerFrame = header.bytesPerFrame
@@ -102,7 +140,6 @@ object WavReader {
         if (total == 0) return FloatArray(0)
         val frameCount = total / bytesPerFrame
         val mono = FloatArray(frameCount)
-        val frameBytes = ByteArray(bytesPerFrame)
         var pos = 0
         for (f in 0 until frameCount) {
             var acc = 0f
@@ -118,9 +155,10 @@ object WavReader {
     /** Full read (tests / small files). */
     fun readAll(input: InputStream): WavData? {
         val header = parseHeader(input) ?: return null
+        val data = dataStream(header, input)
         val parts = ArrayList<FloatArray>()
         while (true) {
-            val chunk = decodeChunk(header, input, 8192)
+            val chunk = decodeChunk(header, data, 8192)
             if (chunk.isEmpty()) break
             parts.add(chunk)
         }
