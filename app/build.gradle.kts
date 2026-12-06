@@ -4,6 +4,16 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+kotlin {
+    compilerOptions {
+        // Material 3 Expressive: shape library, loading indicator
+        optIn.addAll(
+            "androidx.compose.material3.ExperimentalMaterial3Api",
+            "androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
+        )
+    }
+}
+
 android {
     namespace = "com.anywhere.transcript"
     compileSdk = 37
@@ -13,8 +23,8 @@ android {
         applicationId = "com.anywhere.transcript"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.2.13"
+        versionCode = 15
+        versionName = "0.2.14"
 
         // NOTE: no default abiFilters here — see buildTypes. The arm64-v8a
         // libwhisperjni.so comes from jniLibs (prebuilt with the Hexagon SDK,
@@ -61,6 +71,9 @@ android {
         }
         release {
             ndk { abiFilters += "arm64-v8a" }
+            // Same persistent key as the debug APK, so either build installs
+            // over the other without losing models or history.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

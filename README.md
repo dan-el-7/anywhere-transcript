@@ -8,7 +8,7 @@ Share audio or video from any app, pick a file, or just hit record, and Whisper 
 
 Grab the latest build from [Releases](https://github.com/dan-el-7/anywhere-transcript/releases/latest).
 
-- **Android 8.0 or newer (64-bit ARM):** install `app-debug.apk` and allow installs from your browser or file manager when asked. Updates install over the old version and keep your models and history.
+- **Android 8.0 or newer (64-bit ARM):** install `app-release.apk` (or `app-debug.apk`) and allow installs from your browser or file manager when asked. Updates install over the old version and keep your models and history.
 
 On first launch it suggests a model for your phone and starts downloading it. Pick another one if you like.
 
@@ -46,6 +46,7 @@ You'll need JDK 17+ (Android Studio's JBR works), Android SDK 36, NDK 30, CMake 
 ```sh
 git clone --depth 1 --branch v1.9.3 https://github.com/ggml-org/whisper.cpp whisper-src
 ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease      # app/build/outputs/apk/release/app-release.apk (R8-minified)
 ./gradlew testDebugUnitTest    # unit tests
 ```
 

@@ -49,9 +49,9 @@ fun SaveAsButton(
     val base = TranscriptFormat.baseName(fileName)
     Box(modifier) {
         if (outlined) {
-            OutlinedButton(onClick = { menu = true }, enabled = text.isNotBlank()) { Text("Save as…") }
+            OutlinedButton(onClick = { menu = true }, shapes = androidx.compose.material3.ButtonDefaults.shapes(), enabled = text.isNotBlank()) { Text("Save as…") }
         } else {
-            TextButton(onClick = { menu = true }, enabled = text.isNotBlank()) { Text("Save as…") }
+            TextButton(onClick = { menu = true }, shapes = androidx.compose.material3.ButtonDefaults.shapes(), enabled = text.isNotBlank()) { Text("Save as…") }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             ExportFormat.entries.forEach { format ->

@@ -1,5 +1,14 @@
 package com.anywhere.transcript.ui.screens
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,7 +37,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -81,9 +89,10 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         if (granted) vm.startRecording()
     }
 
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        modifier = modifier,
-        topBar = { TopAppBar(title = { Text("Record") }) },
+        modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = { com.anywhere.transcript.ui.components.ExpressiveTopBar(title = "Record", scrollBehavior = scroll) },
     ) { pad ->
         Column(
             modifier = Modifier
@@ -116,7 +125,7 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             // live text (during recording) / final result note (after)
             if (rec.recording && rec.liveText.isNotBlank()) {
                 SelectionContainer {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Live transcript", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                             Text(rec.liveText, style = MaterialTheme.typography.bodyLarge)
@@ -129,7 +138,7 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             if (!rec.recording && rec.error == null && takeUi != null) {
                 when (takeUi.phase) {
                     JobPhase.PREPARING, JobPhase.DECODING, JobPhase.TRANSCRIBING -> {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
                             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Finishing the take", style = MaterialTheme.typography.titleMedium)
                                 Text(
@@ -138,19 +147,19 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 if (takeUi.progress > 0f) {
-                                    androidx.compose.material3.LinearProgressIndicator(
+                                    androidx.compose.material3.LinearWavyProgressIndicator(
                                         progress = { takeUi.progress },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 } else {
-                                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    androidx.compose.material3.LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                                 }
                             }
                         }
                         // keep the live text visible while the final pass runs
                         if (rec.liveText.isNotBlank()) {
                             SelectionContainer {
-                                Card(modifier = Modifier.fillMaxWidth()) {
+                                Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
                                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("Live transcript", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                                         Text(rec.liveText, style = MaterialTheme.typography.bodyLarge)
@@ -158,13 +167,13 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                                 }
                             }
                         }
-                        OutlinedButton(onClick = { vm.cancel() }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { vm.cancel() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
                             Text("Cancel")
                         }
                     }
                     JobPhase.DONE -> takeUi.result?.let { result ->
                         SelectionContainer {
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
                                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Full transcript", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                                     Text(
@@ -181,15 +190,15 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         }
                         if (result.text.isNotBlank()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Button(onClick = { vm.copyToClipboard(result.text) }, modifier = Modifier.weight(1f)) {
+                                Button(onClick = { vm.copyToClipboard(result.text) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                                     Text("Copy")
                                 }
-                                OutlinedButton(onClick = { vm.shareText(result.text) }, modifier = Modifier.weight(1f)) {
+                                OutlinedButton(onClick = { vm.shareText(result.text) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                                     Text("Share")
                                 }
                             }
                         }
-                        TextButton(onClick = { vm.dismissResult() }, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { vm.dismissResult() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
                             Text("Clear")
                         }
                     }
@@ -254,7 +263,7 @@ private fun RecordHero(
                         )
                         Text("Recording", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
                     }
-                    Text(Format.duration(rec.elapsedMs), style = MaterialTheme.typography.displaySmall)
+                    Text(Format.duration(rec.elapsedMs), style = MaterialTheme.typography.displayMediumEmphasized)
                 }
                 rec.preloading -> Text(
                     "Getting the model ready…",
@@ -263,36 +272,58 @@ private fun RecordHero(
                 )
                 else -> Text(
                     if (again) "Record another take" else "Tap to start recording",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
                 )
             }
         }
 
-        Box(contentAlignment = Alignment.Center) {
+        // M3 Expressive shape-library button: a cookie that slowly spins while
+        // recording. Only the container rotates; the icon stays upright.
+        val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
+        val angle by spin.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(12_000, easing = androidx.compose.animation.core.LinearEasing),
+            ),
+            label = "angle",
+        )
+        val shape = if (rec.recording) MaterialShapes.Cookie12Sided.toShape() else MaterialShapes.Cookie9Sided.toShape()
+        val container by androidx.compose.animation.animateColorAsState(
+            when {
+                rec.recording -> MaterialTheme.colorScheme.error
+                rec.preloading -> MaterialTheme.colorScheme.surfaceContainerHighest
+                else -> MaterialTheme.colorScheme.primary
+            },
+            label = "container",
+        )
+        val size by androidx.compose.animation.core.animateDpAsState(if (rec.recording) 152.dp else 136.dp, label = "size")
+        Box(
+            Modifier
+                .size(size)
+                .clickable(
+                    enabled = !rec.preloading,
+                    role = Role.Button,
+                    onClickLabel = if (rec.recording) "Stop and transcribe" else "Start recording",
+                    onClick = if (rec.recording) onStop else onStart,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { rotationZ = if (rec.recording) angle else 0f }
+                    .clip(shape)
+                    .background(container),
+            )
             if (rec.preloading) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    modifier = Modifier.size(128.dp),
-                    strokeWidth = 4.dp,
-                )
-            }
-            androidx.compose.material3.FilledIconButton(
-                onClick = if (rec.recording) onStop else onStart,
-                enabled = !rec.preloading,
-                modifier = Modifier.size(112.dp),
-                shape = CircleShape,
-                colors = if (rec.recording) {
-                    androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    )
-                } else {
-                    androidx.compose.material3.IconButtonDefaults.filledIconButtonColors()
-                },
-            ) {
+                LoadingIndicator(Modifier.size(72.dp))
+            } else {
                 Icon(
                     painterResource(if (rec.recording) R.drawable.ic_stop else R.drawable.ic_mic),
                     contentDescription = if (rec.recording) "Stop and transcribe" else "Start recording",
-                    modifier = Modifier.size(44.dp),
+                    tint = if (rec.recording) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(48.dp),
                 )
             }
         }
@@ -327,7 +358,7 @@ private fun ErrorCard(
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
             if (modelMissing) {
-                Button(onClick = onGoToModels) { Text("Open Models") }
+                Button(onClick = onGoToModels, shapes = ButtonDefaults.shapes()) { Text("Open Models") }
             }
         }
     }
@@ -352,7 +383,7 @@ private fun MicDeniedCard() {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
-            TextButton(onClick = {
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = {
                 ctx.startActivity(
                     android.content.Intent(
                         android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

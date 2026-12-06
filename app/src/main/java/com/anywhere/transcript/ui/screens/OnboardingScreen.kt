@@ -16,13 +16,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,8 +75,10 @@ fun OnboardingScreen(vm: AppViewModel) {
         }
     }
 
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Welcome") }) },
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = { com.anywhere.transcript.ui.components.ExpressiveTopBar(title = "Welcome", scrollBehavior = scroll) },
     ) { pad ->
         LazyColumn(
             modifier = Modifier
@@ -86,7 +91,7 @@ fun OnboardingScreen(vm: AppViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         "Anywhere Transcript",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
                     )
                     Text(
                         "Transcribe audio completely offline. Whisper runs on this " +
@@ -98,7 +103,7 @@ fun OnboardingScreen(vm: AppViewModel) {
             }
 
             item(key = "device") {
-                ElevatedCard(Modifier.fillMaxWidth()) {
+                ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Your device", style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -162,8 +167,9 @@ fun OnboardingScreen(vm: AppViewModel) {
                     Button(
                         onClick = { vm.finishOnboarding(sel?.id) },
                         enabled = sel != null && selStatus == ModelStatus.DOWNLOADED,
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
-                        shape = MaterialTheme.shapes.extraLarge,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = ButtonDefaults.MediumContainerHeight),
+                        shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight),
+                        contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
                     ) {
                         Text(
                             when {
@@ -175,10 +181,11 @@ fun OnboardingScreen(vm: AppViewModel) {
                                 selStatus == ModelStatus.FAILED -> "Download failed — retry on the card above"
                                 else -> "Start transcribing"
                             },
-                            style = MaterialTheme.typography.titleMedium,
+                            style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight),
                         )
                     }
                     TextButton(
+                        shapes = ButtonDefaults.shapes(),
                         onClick = { vm.finishOnboarding(null) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -227,7 +234,7 @@ private fun OptionCard(
             when (status) {
                 ModelStatus.DOWNLOADING -> {
                     val st = state
-                    LinearProgressIndicator(
+                    LinearWavyProgressIndicator(
                         progress = {
                             if (st != null && st.totalBytes > 0)
                                 (st.downloadedBytes.toFloat() / st.totalBytes).coerceIn(0f, 1f) else 0f
@@ -243,7 +250,7 @@ private fun OptionCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onCancel) { Text("Cancel") }
+                        TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
                     }
                 }
                 ModelStatus.DOWNLOADED -> Text(
@@ -257,10 +264,10 @@ private fun OptionCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    TextButton(onClick = onDownload) { Text("Retry download") }
+                    TextButton(onClick = onDownload, shapes = ButtonDefaults.shapes()) { Text("Retry download") }
                 }
                 ModelStatus.NOT_DOWNLOADED -> if (selected || recommended) {
-                    TextButton(onClick = onDownload) { Text("Download now") }
+                    TextButton(onClick = onDownload, shapes = ButtonDefaults.shapes()) { Text("Download now") }
                 }
             }
         }

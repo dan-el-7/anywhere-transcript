@@ -1,5 +1,14 @@
 package com.anywhere.transcript.ui.screens
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,7 +34,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,14 +68,17 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     // by itself if the entry is deleted
     val detail = detailId?.let { id -> history.firstOrNull { it.id == id } }
 
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text("History") },
+            com.anywhere.transcript.ui.components.ExpressiveTopBar(
+                title = "History",
+                subtitle = if (history.isNotEmpty()) "${history.size} transcripts" else null,
+                scrollBehavior = scroll,
                 actions = {
                     if (history.isNotEmpty()) {
-                        TextButton(onClick = { confirmClear = true }) { Text("Clear all") }
+                        TextButton(onClick = { confirmClear = true }, shapes = ButtonDefaults.shapes()) { Text("Clear all") }
                     }
                 },
             )
@@ -85,7 +96,7 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp),
                         singleLine = true,
-                        shape = MaterialTheme.shapes.extraLarge,
+                        shape = androidx.compose.foundation.shape.CircleShape,
                         colors = androidx.compose.material3.TextFieldDefaults.colors(
                             focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                             unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -93,9 +104,10 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ),
                         placeholder = { Text("Search transcripts") },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
-                                IconButton(onClick = { query = "" }) {
+                                IconButton(onClick = { query = "" }, shapes = IconButtonDefaults.shapes()) {
                                     Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear search")
                                 }
                             }
@@ -113,14 +125,22 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 ) {
                     filtered.groupBy { dayLabel(it.createdAt) }.forEach { (day, entries) ->
                         item(key = "day-$day") {
-                            com.anywhere.transcript.ui.components.SectionLabel(day)
+                            // label spacing lives on the label, list items keep the 2dp segmented gap
+                            com.anywhere.transcript.ui.components.SectionLabel(
+                                day,
+                                Modifier.padding(top = 10.dp, bottom = 6.dp),
+                            )
                         }
-                        items(entries, key = { it.id }) { entry ->
-                            HistoryCard(entry = entry, onOpen = { detailId = entry.id })
+                        itemsIndexed(entries, key = { _, e -> e.id }) { i, entry ->
+                            HistoryCard(
+                                entry = entry,
+                                shapes = ListItemDefaults.segmentedShapes(index = i, count = entries.size),
+                                onOpen = { detailId = entry.id },
+                            )
                         }
                     }
                     item { Spacer(Modifier.height(32.dp)) }
@@ -184,6 +204,7 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                             outlined = false,
                         )
                         TextButton(
+                            shapes = ButtonDefaults.shapes(),
                             onClick = {
                                 detailId = null
                                 vm.deleteHistory(entry)
@@ -196,12 +217,12 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { vm.copyToClipboard(shown) }) { Text("Copy") }
+                TextButton(onClick = { vm.copyToClipboard(shown) }, shapes = ButtonDefaults.shapes()) { Text("Copy") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { vm.shareText(shown) }) { Text("Share") }
-                    TextButton(onClick = { detailId = null }) { Text("Close") }
+                    TextButton(onClick = { vm.shareText(shown) }, shapes = ButtonDefaults.shapes()) { Text("Share") }
+                    TextButton(onClick = { detailId = null }, shapes = ButtonDefaults.shapes()) { Text("Close") }
                 }
             },
         )
@@ -213,14 +234,14 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             title = { Text("Clear all history?") },
             text = { Text("All ${history.size} transcripts will be deleted. This can't be undone.") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = {
                     vm.clearHistory()
                     confirmClear = false
                     query = ""
                 }) { Text("Delete all") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmClear = false }, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
             },
         )
     }
@@ -242,46 +263,34 @@ private fun dayLabel(ms: Long): String {
 }
 
 @Composable
-private fun HistoryCard(entry: HistoryEntry, onOpen: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
+private fun HistoryCard(entry: HistoryEntry, shapes: ListItemShapes, onOpen: () -> Unit) {
+    SegmentedListItem(
         onClick = onOpen,
-        colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        shapes = shapes,
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        supportingContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    entry.fileName,
-                    style = MaterialTheme.typography.titleSmall,
+                    entry.text.ifBlank { "No speech detected" },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    // the day is already in the section header: show the time of day
+                    "${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(entry.createdAt))} · ${entry.modelLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    Format.duration(entry.audioDurationMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp),
                 )
             }
-            Text(
-                entry.text.ifBlank { "No speech detected" },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                // the day is already in the section header: show the time of day
-                "${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(entry.createdAt))} · ${entry.modelLabel}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        },
+        trailingContent = {
+            Text(Format.duration(entry.audioDurationMs), style = MaterialTheme.typography.labelMedium)
+        },
+    ) {
+        Text(entry.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -294,9 +303,13 @@ private fun EmptyHistory() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        com.anywhere.transcript.ui.components.IconBadge(R.drawable.ic_history, size = 88.dp)
+        com.anywhere.transcript.ui.components.IconBadge(
+            R.drawable.ic_history,
+            size = 112.dp,
+            shape = androidx.compose.material3.MaterialShapes.SoftBurst.toShape(),
+        )
         Spacer(Modifier.height(16.dp))
-        Text("No transcripts yet", style = MaterialTheme.typography.titleMedium)
+        Text("No transcripts yet", style = MaterialTheme.typography.titleLargeEmphasized)
         Spacer(Modifier.height(4.dp))
         Text(
             "Transcribe a file or a recording and it will show up here.",

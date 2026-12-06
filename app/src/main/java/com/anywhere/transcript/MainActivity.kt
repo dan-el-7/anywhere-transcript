@@ -176,26 +176,26 @@ private fun AppRoot(vm: AppViewModel, pendingShare: MutableStateFlow<MainActivit
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (!showSettings) {
-                NavigationBar {
-                    NavigationBarItem(
+                androidx.compose.material3.ShortNavigationBar {
+                    androidx.compose.material3.ShortNavigationBarItem(
                         selected = tab == 0,
                         onClick = { tab = 0 },
                         icon = { Icon(painterResource(R.drawable.ic_wave), contentDescription = null) },
                         label = { Text("Transcribe") },
                     )
-                    NavigationBarItem(
+                    androidx.compose.material3.ShortNavigationBarItem(
                         selected = tab == 1,
                         onClick = { tab = 1 },
                         icon = { Icon(painterResource(R.drawable.ic_mic), contentDescription = null) },
                         label = { Text("Record") },
                     )
-                    NavigationBarItem(
+                    androidx.compose.material3.ShortNavigationBarItem(
                         selected = tab == 2,
                         onClick = { tab = 2 },
                         icon = { Icon(painterResource(R.drawable.ic_layers), contentDescription = null) },
                         label = { Text("Models") },
                     )
-                    NavigationBarItem(
+                    androidx.compose.material3.ShortNavigationBarItem(
                         selected = tab == 3,
                         onClick = { tab = 3 },
                         icon = { Icon(painterResource(R.drawable.ic_history), contentDescription = null) },

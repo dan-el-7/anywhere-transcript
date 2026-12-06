@@ -1,8 +1,13 @@
-# Keep JNI entry points
--keepclasseswithmembernames class com.anywhere.transcript.engine.WhisperEngine {
+# Keep JNI entry points and everything native code calls back into
+# (WhisperEngine, HtpWhisper, QNN cancel checks, progress callbacks).
+-keep class com.anywhere.transcript.engine.** { *; }
+-keepclasseswithmembernames class * {
     native <methods>;
 }
--keep class com.anywhere.transcript.engine.TranscriptionCallback { *; }
+
+# ONNX Runtime looks up its Java classes from native code
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
 
 # OkHttp
 -dontwarn okhttp3.**

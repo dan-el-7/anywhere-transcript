@@ -6,13 +6,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,20 +80,14 @@ fun rememberEngineSummary(vm: AppViewModel): EngineSummary {
     }
 }
 
-/** Tappable model/engine row: "Large-v3 Turbo · q8_0 / CPU  >". */
+/** Tappable model/engine row: "Large-v3 Turbo · q8_0 / CPU  >" as a one-item segmented list. */
 @Composable
 fun EngineRow(summary: EngineSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
+    SegmentedListItem(
         onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        leadingContent = {
             IconBadge(
                 R.drawable.ic_layers,
                 size = 40.dp,
@@ -97,31 +96,19 @@ fun EngineRow(summary: EngineSummary, onClick: () -> Unit, modifier: Modifier = 
                 content = if (summary.ready) MaterialTheme.colorScheme.onSecondaryContainer
                 else MaterialTheme.colorScheme.onErrorContainer,
             )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    summary.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    summary.engine,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(
-                painterResource(R.drawable.ic_chevron_right),
-                contentDescription = "Change model",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        },
+        supportingContent = {
+            Text(summary.engine, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        trailingContent = {
+            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = "Change model")
+        },
+    ) {
+        Text(summary.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** An icon centred in a tonal circle. */
+/** An icon centred in a tonal shape (circle by default, or one from MaterialShapes). */
 @Composable
 fun IconBadge(
     @DrawableRes icon: Int,
@@ -129,16 +116,39 @@ fun IconBadge(
     container: Color = MaterialTheme.colorScheme.primaryContainer,
     content: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     modifier: Modifier = Modifier,
+    shape: Shape = CircleShape,
 ) {
     Box(
         modifier
             .size(size)
-            .background(container, CircleShape),
+            .background(container, shape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(size * 0.5f))
     }
 }
+
+/** M3 Expressive large flexible top app bar that collapses on scroll. */
+@Composable
+fun ExpressiveTopBar(
+    title: String,
+    scrollBehavior: TopAppBarScrollBehavior,
+    subtitle: String? = null,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    LargeFlexibleTopAppBar(
+        title = { Text(title) },
+        subtitle = subtitle?.let { { Text(it) } },
+        navigationIcon = navigationIcon,
+        actions = actions,
+        scrollBehavior = scrollBehavior,
+    )
+}
+
+/** Shapes for item [index] of a [count]-long segmented list group. */
+@Composable
+fun segmented(index: Int, count: Int) = ListItemDefaults.segmentedShapes(index = index, count = count)
 
 /** Small uppercase-free section label used across screens. */
 @Composable

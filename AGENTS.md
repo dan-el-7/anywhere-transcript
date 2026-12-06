@@ -136,12 +136,22 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
   `QnnImport` sniffs the arch (vXX token in entry paths, else SoC key in the
   filename), rejects wrong-chip builds, extracts the 4 payload files into
   `files/qnn/<arch>`, then `rescan()` marks the catalog entry downloaded.
+- UI is Material 3 Expressive (material3 1.5.0, `MaterialExpressiveTheme` +
+  `MotionScheme.expressive()`, opt-in to the Expressive API project-wide in
+  `app/build.gradle.kts`). Lists = `SegmentedListItem` +
+  `ListItemDefaults.segmentedShapes(i, n)` with `SegmentedGap` spacing; top bars =
+  `ExpressiveTopBar` (LargeFlexibleTopAppBar, exitUntilCollapsed + nestedScroll);
+  buttons pass `shapes = ButtonDefaults.shapes()`; single-choice rows = connected
+  `ToggleButton`s; progress = wavy indicators; nav = `ShortNavigationBar`.
 - LazyColumn spacing is uniform 8dp — do NOT add per-item top paddings
   (that stacking caused the oversized gaps before).
 
 ## Release
 
-GitHub Actions publishes versioned APKs from main after all tests and the build pass.
+GitHub Actions publishes versioned APKs from main after all tests and the build pass:
+`app-release.apk` (R8-minified, signed with the persistent debug key via the release
+buildType's `signingConfig`) and `app-debug.apk`. Native code calls back into
+`com.anywhere.transcript.engine.**` and ORT — keep those in `proguard-rules.pro`.
 Increment both version fields in `app/build.gradle.kts` and add
 `docs/releases/v<VERSION>.md` before pushing to main. Do not manually build or
 upload release APKs. See `docs/RELEASING.md` for signing and retry details.

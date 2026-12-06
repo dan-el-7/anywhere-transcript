@@ -18,20 +18,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,11 +101,13 @@ fun TranscribeScreen(
         }
     }
 
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text("Transcribe") },
+            com.anywhere.transcript.ui.components.ExpressiveTopBar(
+                title = "Transcribe",
+                scrollBehavior = scroll,
                 actions = {
                     IconButton(onClick = onOpenSettings) {
                         Icon(painterResource(com.anywhere.transcript.R.drawable.ic_settings), contentDescription = "Settings")
@@ -139,9 +147,13 @@ private fun IdleContent(vm: AppViewModel, onGoToModels: () -> Unit, onPick: () -
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        com.anywhere.transcript.ui.components.IconBadge(com.anywhere.transcript.R.drawable.ic_wave, size = 96.dp)
+        com.anywhere.transcript.ui.components.IconBadge(
+            com.anywhere.transcript.R.drawable.ic_wave,
+            size = 112.dp,
+            shape = MaterialShapes.Cookie9Sided.toShape(),
+        )
         Spacer(Modifier.height(4.dp))
-        Text("Turn speech into text", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text("Turn speech into text", style = MaterialTheme.typography.headlineMediumEmphasized, textAlign = TextAlign.Center)
         Text(
             "Pick one recording or several, or share them from any app. Nothing leaves your phone.",
             style = MaterialTheme.typography.bodyMedium,
@@ -151,15 +163,22 @@ private fun IdleContent(vm: AppViewModel, onGoToModels: () -> Unit, onPick: () -
         )
     }
 
+    val h = ButtonDefaults.MediumContainerHeight
     Button(
         onClick = onPick,
+        shapes = ButtonDefaults.shapesFor(h),
+        contentPadding = ButtonDefaults.contentPaddingFor(h, hasStartIcon = true),
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp),
+            .heightIn(min = h),
     ) {
-        Icon(painterResource(com.anywhere.transcript.R.drawable.ic_pick), contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text("Choose files", style = MaterialTheme.typography.titleMedium)
+        Icon(
+            painterResource(com.anywhere.transcript.R.drawable.ic_pick),
+            contentDescription = null,
+            modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)),
+        )
+        Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
+        Text("Choose files", style = ButtonDefaults.textStyleFor(h))
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -185,18 +204,22 @@ private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transc
         else -> "Transcribing…"
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(ui.fileName, style = MaterialTheme.typography.titleMedium)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (ui.progress >= 0f) {
-                    LinearProgressIndicator(
+                    LinearWavyProgressIndicator(
                         progress = { ui.progress },
                         modifier = Modifier.fillMaxWidth().weight(1f),
                     )
                     Text("${(ui.progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                 } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
             // refresh the estimate every second while transcribing
@@ -231,94 +254,81 @@ private fun ProgressContent(vm: AppViewModel, ui: com.anywhere.transcript.transc
     if (queue.size > 1) QueueCard(queue, onRemove = vm::removeFromQueue)
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { vm.cancel() }, modifier = Modifier.weight(1f)) {
+        OutlinedButton(onClick = { vm.cancel() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
             Text(if (pending > 0) "Skip this file" else "Cancel")
         }
         if (pending > 0) {
-            OutlinedButton(onClick = { vm.cancelAll() }, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = { vm.cancelAll() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                 Text("Stop all")
             }
         }
     }
-    TextButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = onPick, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
         Text("Add more files")
     }
 }
 
-/** The batch, one row per file: waiting, running, done or failed. */
+/** The batch as a segmented list, one item per file: waiting, running, done or failed. */
 @Composable
 private fun QueueCard(
     queue: List<com.anywhere.transcript.transcription.QueueItem>,
     onRemove: (Long) -> Unit,
 ) {
     val done = queue.count { it.finished }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(vertical = 12.dp)) {
-            Text(
-                "Queue · $done of ${queue.size} done",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-            queue.forEach { item -> QueueRow(item, onRemove) }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        com.anywhere.transcript.ui.components.SectionLabel(
+            "Queue · $done of ${queue.size} done",
+            Modifier.padding(bottom = 6.dp),
+        )
+        queue.forEachIndexed { i, item -> QueueRow(item, i, queue.size, onRemove) }
     }
 }
 
 @Composable
-private fun QueueRow(item: com.anywhere.transcript.transcription.QueueItem, onRemove: (Long) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 4.dp)
-            .height(48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            when (item.status) {
-                QueueStatus.RUNNING -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                QueueStatus.DONE -> Icon(painterResource(com.anywhere.transcript.R.drawable.ic_check), "Done", tint = MaterialTheme.colorScheme.primary)
-                QueueStatus.FAILED -> Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), "Failed", tint = MaterialTheme.colorScheme.error)
-                QueueStatus.CANCELLED -> Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), "Skipped", tint = MaterialTheme.colorScheme.outline)
-                QueueStatus.PENDING -> Box(
-                    Modifier
-                        .size(8.dp)
-                        .background(MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape),
-                )
+private fun QueueRow(item: com.anywhere.transcript.transcription.QueueItem, index: Int, count: Int, onRemove: (Long) -> Unit) {
+    val sub = when (item.status) {
+        QueueStatus.DONE -> "${item.words} words · in History"
+        QueueStatus.FAILED -> item.error ?: "Failed"
+        QueueStatus.CANCELLED -> "Skipped"
+        QueueStatus.RUNNING -> "Transcribing"
+        QueueStatus.PENDING -> "Waiting"
+    }
+    SegmentedListItem(
+        onClick = {},
+        enabled = true,
+        shapes = com.anywhere.transcript.ui.components.segmented(index, count),
+        leadingContent = {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                when (item.status) {
+                    QueueStatus.RUNNING -> androidx.compose.material3.CircularWavyProgressIndicator(Modifier.size(22.dp))
+                    QueueStatus.DONE -> Icon(painterResource(com.anywhere.transcript.R.drawable.ic_check), "Done", tint = MaterialTheme.colorScheme.primary)
+                    QueueStatus.FAILED -> Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), "Failed", tint = MaterialTheme.colorScheme.error)
+                    QueueStatus.CANCELLED -> Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), "Skipped", tint = MaterialTheme.colorScheme.outline)
+                    QueueStatus.PENDING -> Box(
+                        Modifier
+                            .size(8.dp)
+                            .background(MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape),
+                    )
+                }
             }
-        }
-        Column(Modifier.weight(1f)) {
+        },
+        supportingContent = {
             Text(
-                item.name,
-                style = MaterialTheme.typography.bodyMedium,
+                sub,
+                color = if (item.status == QueueStatus.FAILED) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
-            val sub = when (item.status) {
-                QueueStatus.DONE -> "${item.words} words · in History"
-                QueueStatus.FAILED -> item.error ?: "Failed"
-                QueueStatus.CANCELLED -> "Skipped"
-                else -> null
+        },
+        trailingContent = if (item.status == QueueStatus.PENDING) {
+            {
+                IconButton(onClick = { onRemove(item.id) }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), "Remove from queue")
+                }
             }
-            if (sub != null) {
-                Text(
-                    sub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (item.status == QueueStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (item.status == QueueStatus.PENDING) {
-            IconButton(onClick = { onRemove(item.id) }) {
-                Icon(painterResource(com.anywhere.transcript.R.drawable.ic_close), "Remove from queue", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        } else null,
+    ) {
+        Text(item.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -372,6 +382,7 @@ private fun ResultContent(vm: AppViewModel) {
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(
+            shapes = ButtonDefaults.shapes(),
             onClick = {
                 vm.copyToClipboard(displayText)
                 copied = true
@@ -388,6 +399,7 @@ private fun ResultContent(vm: AppViewModel) {
             Text(if (copied) "Copied" else "Copy")
         }
         androidx.compose.material3.FilledTonalButton(
+            shapes = ButtonDefaults.shapes(),
             onClick = { vm.shareText(displayText) },
             enabled = displayText.isNotBlank(),
             modifier = Modifier.weight(1f),
@@ -428,6 +440,7 @@ private fun ResultContent(vm: AppViewModel) {
     SelectionContainer {
         Card(
             modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             Text(
@@ -453,7 +466,7 @@ private fun ResultContent(vm: AppViewModel) {
         )
     }
 
-    OutlinedButton(onClick = { vm.dismissResult() }, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { vm.dismissResult() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
         Text(if (queue.size > 1) "Done" else "Transcribe another file")
     }
 }
@@ -474,11 +487,11 @@ private fun ErrorContent(
         }
     }
     if (ui.modelMissing) {
-        Button(onClick = onGoToModels, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onGoToModels, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
             Text("Open Models")
         }
     }
-    TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
         Text("Dismiss")
     }
 }
@@ -491,7 +504,7 @@ private fun CancelledContent(vm: AppViewModel) {
             Text("The transcription was cancelled.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    Button(onClick = { vm.dismissResult() }, modifier = Modifier.fillMaxWidth()) {
+    Button(onClick = { vm.dismissResult() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
         Text("OK")
     }
 }

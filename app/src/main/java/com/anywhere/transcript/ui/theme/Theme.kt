@@ -2,7 +2,8 @@ package com.anywhere.transcript.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -62,8 +63,11 @@ fun AppTheme(
         dark -> DarkColors
         else -> LightColors
     }
-    MaterialTheme(
+    // Material 3 Expressive: spring-based expressive motion, expressive
+    // component defaults (shape morphing buttons, segmented lists, etc.)
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
+        motionScheme = MotionScheme.expressive(),
         content = content,
     )
 }

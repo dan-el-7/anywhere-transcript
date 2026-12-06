@@ -69,21 +69,25 @@ jobs:
 
       - name: Build + unit tests
         run: |
-          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
 
       - name: Verify published signing identity
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/apk-certificate.txt"
-          cat "$RUNNER_TEMP/apk-certificate.txt"
-          grep -F 'certificate SHA-256 digest: 5e0412fe9bb385f86e1ddaf21f4eff20443a12291d523be195c7ac67952b085e' "$RUNNER_TEMP/apk-certificate.txt"
+          for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk; do
+            "$apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/apk-certificate.txt"
+            cat "$RUNNER_TEMP/apk-certificate.txt"
+            grep -F 'certificate SHA-256 digest: 5e0412fe9bb385f86e1ddaf21f4eff20443a12291d523be195c7ac67952b085e' "$RUNNER_TEMP/apk-certificate.txt"
+          done
 
-      - name: Upload debug APK
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: anywhere-transcript-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: anywhere-transcript-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
       - name: Remove runner signing key
@@ -101,7 +105,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: anywhere-transcript-debug
+          name: anywhere-transcript-apks
           path: release-artifact
 
       - name: Publish new version
@@ -116,5 +120,8 @@ jobs:
           fi
           notes="docs/releases/$tag.md"
           test -f "$notes" || { echo "Missing release notes: $notes"; exit 1; }
-          gh release create "$tag" release-artifact/app-debug.apk \
+          release_apk=$(find release-artifact -name app-release.apk)
+          debug_apk=$(find release-artifact -name app-debug.apk)
+          test -n "$release_apk" && test -n "$debug_apk" || { echo "Missing an APK"; exit 1; }
+          gh release create "$tag" "$release_apk" "$debug_apk" \
             --target "$GITHUB_SHA" --title "Anywhere Transcript ${tag#v}" --notes-file "$notes"

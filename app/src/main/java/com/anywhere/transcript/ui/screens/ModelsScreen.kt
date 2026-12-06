@@ -1,5 +1,15 @@
 package com.anywhere.transcript.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.anywhere.transcript.ui.components.segmented
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -19,10 +29,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -31,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,8 +124,9 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val onPhoneIds = onPhone.map { it.id }.toSet()
 
     @Composable
-    fun ModelItem(model: ModelInfo, custom: Boolean = false) = ModelListRow(
+    fun ModelItem(model: ModelInfo, shapes: ListItemShapes, custom: Boolean = false) = ModelListRow(
         model = model,
+        shapes = shapes,
         state = states[model.id],
         inUse = effectiveId == model.id,
         recommended = model.id == recommended.id,
@@ -133,9 +141,18 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         onSelect = { vm.selectModel(model.id) },
     )
 
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        modifier = modifier,
-        topBar = { TopAppBar(title = { Text("Models") }) },
+        modifier = modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            com.anywhere.transcript.ui.components.ExpressiveTopBar(
+                title = "Models",
+                // this phone, in one line
+                subtitle = listOfNotNull(chip.name ?: soc, tier.label.substringBefore(" ·")).joinToString(" · ") +
+                    " · ${Format.bytes(usage)} used",
+                scrollBehavior = scroll,
+            )
+        },
     ) { pad ->
         // re-check disk state on entry (files can appear via adb push or imports)
         LaunchedEffect(Unit) { vm.rescanModels() }
@@ -146,17 +163,6 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // ---- this phone, in one line ---------------------------------------------
-            item(key = "device") {
-                Text(
-                    listOfNotNull(chip.name ?: soc, tier.label.substringBefore(" ·")).joinToString(" · ") +
-                        "\nModels use ${Format.bytes(usage)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-
             // ---- the one to get, when it isn't here yet ----------------------------
             // only while nothing is installed: afterwards the "Best pick" tag is enough
             if (onPhone.isEmpty()) {
@@ -169,18 +175,16 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             if (onPhone.isNotEmpty()) item(key = "on-phone") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionLabel("On this phone")
-                    run {
-                        Group {
-                            onPhone.forEachIndexed { i, m ->
-                                if (i > 0) RowDivider()
-                                ModelItem(m, custom = customModels.any { it.id == m.id })
-                            }
-                            RowDivider()
-                            AutoRow(
-                                auto = settings.modelId == null,
-                                onChange = { auto -> vm.selectModel(if (auto) null else effectiveId) },
-                            )
+                    Group {
+                        val n = onPhone.size + 1
+                        onPhone.forEachIndexed { i, m ->
+                            ModelItem(m, segmented(i, n), custom = customModels.any { it.id == m.id })
                         }
+                        AutoRow(
+                            shapes = segmented(n - 1, n),
+                            auto = settings.modelId == null,
+                            onChange = { auto -> vm.selectModel(if (auto) null else effectiveId) },
+                        )
                     }
                 }
             }
@@ -206,10 +210,7 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionLabel(name)
                         Group {
-                            models.forEachIndexed { i, m ->
-                                if (i > 0) RowDivider()
-                                ModelItem(m)
-                            }
+                            models.forEachIndexed { i, m -> ModelItem(m, segmented(i, models.size)) }
                         }
                     }
                 }
@@ -222,13 +223,14 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     val pendingCustom = customModels.filter { it.id !in onPhoneIds }
                     if (pendingCustom.isNotEmpty()) {
                         Group {
-                            pendingCustom.forEachIndexed { i, m ->
-                                if (i > 0) RowDivider()
-                                ModelItem(m, custom = true)
-                            }
+                            pendingCustom.forEachIndexed { i, m -> ModelItem(m, segmented(i, pendingCustom.size), custom = true) }
                         }
                     }
-                    Group {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
                                 "Paste a link to a ggml Whisper model, or import a .bin or QNN .zip from your files.",
@@ -245,11 +247,13 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
+                                    shapes = ButtonDefaults.shapes(),
                                     onClick = { importLauncher.launch(arrayOf("*/*")) },
                                     enabled = !importing,
                                     modifier = Modifier.weight(1f),
                                 ) { Text(if (importing) "Importing…" else "Import file") }
                                 Button(
+                                    shapes = ButtonDefaults.shapes(),
                                     // clear the field only once the URL was accepted
                                     onClick = { vm.addCustomModel(urlInput) { urlInput = "" } },
                                     enabled = urlInput.isNotBlank(),
@@ -257,7 +261,7 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                                 ) { Text("Add link") }
                             }
                             if (importing) {
-                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                                 Text(
                                     "Copying the model into the app. Large files take a minute.",
                                     style = MaterialTheme.typography.bodySmall,
@@ -272,7 +276,7 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    TextButton(onClick = { vm.clearCustomModelError() }) { Text("OK") }
+                                    TextButton(onClick = { vm.clearCustomModelError() }, shapes = ButtonDefaults.shapes()) { Text("OK") }
                                 }
                             }
                         }
@@ -296,41 +300,29 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = {
                     action()
                     confirmDelete = null
                 }) { Text("Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { confirmDelete = null }, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
             },
         )
     }
 }
 
-/** A rounded container holding a run of list rows. */
+/** A segmented list group: items 2dp apart, the group's outer corners rounded. */
 @Composable
 private fun Group(content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column { content() }
-    }
-}
-
-@Composable
-private fun RowDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) { content() }
 }
 
 @Composable
 private fun RecommendedCard(model: ModelInfo, chip: Chip, onDownload: () -> Unit, failed: ModelDownloadState?) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -338,7 +330,7 @@ private fun RecommendedCard(model: ModelInfo, chip: Chip, onDownload: () -> Unit
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Recommended for your phone", style = MaterialTheme.typography.labelLarge)
-            Text(model.label, style = MaterialTheme.typography.titleLarge)
+            Text(model.label, style = MaterialTheme.typography.headlineSmallEmphasized)
             Text(
                 if (model.qnnArch != null) {
                     "Runs on the ${chip.name ?: "phone's"} NPU. Best quality and by far the fastest."
@@ -351,9 +343,15 @@ private fun RecommendedCard(model: ModelInfo, chip: Chip, onDownload: () -> Unit
                 Text("Last try failed: ${failed.error}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.height(6.dp))
-            Button(onClick = onDownload) {
-                Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
+            val h = ButtonDefaults.MediumContainerHeight
+            Button(
+                onClick = onDownload,
+                shapes = ButtonDefaults.shapesFor(h),
+                contentPadding = ButtonDefaults.contentPaddingFor(h, hasStartIcon = true),
+                modifier = Modifier.heightIn(min = h),
+            ) {
+                Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
+                Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
                 Text(
                     (if (failed?.status == ModelStatus.FAILED) "Retry" else "Download") +
                         " · ${Format.bytes(model.sizeBytes)}",
@@ -364,29 +362,22 @@ private fun RecommendedCard(model: ModelInfo, chip: Chip, onDownload: () -> Unit
 }
 
 @Composable
-private fun AutoRow(auto: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onChange(!auto) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun AutoRow(shapes: ListItemShapes, auto: Boolean, onChange: (Boolean) -> Unit) {
+    SegmentedListItem(
+        onClick = { onChange(!auto) },
+        shapes = shapes,
+        modifier = Modifier.fillMaxWidth(),
+        supportingContent = { Text("Use the best model on this phone") },
+        trailingContent = { Switch(checked = auto, onCheckedChange = onChange) },
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("Choose automatically", style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Use the best model on this phone",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = auto, onCheckedChange = onChange)
+        Text("Choose automatically")
     }
 }
 
 @Composable
 private fun ModelListRow(
     model: ModelInfo,
+    shapes: ListItemShapes,
     state: ModelDownloadState?,
     inUse: Boolean,
     recommended: Boolean,
@@ -415,74 +406,66 @@ private fun ModelListRow(
         }
     }.joinToString(" · ")
 
-    Surface(
-        color = if (inUse) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+    val note = when {
+        status == ModelStatus.FAILED && state?.error != null -> "Download failed: ${state.error}" to MaterialTheme.colorScheme.error
+        wrongChip -> "Won't run on this phone's NPU." to MaterialTheme.colorScheme.error
+        model.qnnArch != null && model.qnnArch == chip.arch && !chip.confirmed ->
+            "Same NPU generation as ${model.socLabel}, not confirmed on ${chip.name ?: "your chip"} yet. A CPU model always works." to
+                MaterialTheme.colorScheme.tertiary
+        else -> null
+    }
+
+    SegmentedListItem(
+        selected = inUse,
         onClick = { if (installed) onSelect() else if (status == ModelStatus.NOT_DOWNLOADED || status == ModelStatus.FAILED) onDownload() },
+        shapes = shapes,
         enabled = installed || status == ModelStatus.NOT_DOWNLOADED || status == ModelStatus.FAILED,
+        modifier = Modifier.fillMaxWidth(),
+        supportingContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(details)
+                if (status == ModelStatus.DOWNLOADING) {
+                    val total = state?.totalBytes ?: 0L
+                    if (total > 0) {
+                        LinearWavyProgressIndicator(
+                            progress = { (state!!.downloadedBytes.toFloat() / total).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                }
+                note?.let { (text, color) -> Text(text, color = color) }
+            }
+        },
+        trailingContent = {
+            when (status) {
+                ModelStatus.DOWNLOADED -> IconButton(onClick = onDelete, shapes = IconButtonDefaults.shapes()) {
+                    Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete ${model.label}")
+                }
+                ModelStatus.DOWNLOADING -> IconButton(onClick = onCancel, shapes = IconButtonDefaults.shapes()) {
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Cancel download")
+                }
+                else -> IconButton(onClick = onDownload, shapes = IconButtonDefaults.shapes()) {
+                    Icon(
+                        painterResource(R.drawable.ic_download),
+                        contentDescription = if (status == ModelStatus.FAILED) "Retry download" else "Download ${model.label}",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
     ) {
-        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            model.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        when {
-                            inUse -> Tag("In use")
-                            recommended -> Tag("Best pick")
-                        }
-                    }
-                    Text(
-                        details,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                when (status) {
-                    ModelStatus.DOWNLOADED -> IconButton(onClick = onDelete) {
-                        Icon(
-                            painterResource(R.drawable.ic_delete),
-                            contentDescription = "Delete ${model.label}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    ModelStatus.DOWNLOADING -> IconButton(onClick = onCancel) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Cancel download")
-                    }
-                    else -> IconButton(onClick = onDownload) {
-                        Icon(
-                            painterResource(R.drawable.ic_download),
-                            contentDescription = if (status == ModelStatus.FAILED) "Retry download" else "Download ${model.label}",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-            if (status == ModelStatus.DOWNLOADING) {
-                val total = state?.totalBytes ?: 0L
-                if (total > 0) {
-                    LinearProgressIndicator(
-                        progress = { (state!!.downloadedBytes.toFloat() / total).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 12.dp),
-                    )
-                } else {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp, end = 12.dp))
-                }
-            }
-            val note = when {
-                status == ModelStatus.FAILED && state?.error != null -> "Download failed: ${state.error}" to MaterialTheme.colorScheme.error
-                wrongChip -> "Won't run on this phone's NPU." to MaterialTheme.colorScheme.error
-                model.qnnArch != null && model.qnnArch == chip.arch && !chip.confirmed ->
-                    "Same NPU generation as ${model.socLabel}, not confirmed on ${chip.name ?: "your chip"} yet. A CPU model always works." to
-                        MaterialTheme.colorScheme.tertiary
-                else -> null
-            }
-            note?.let { (text, color) ->
-                Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(top = 4.dp, end = 12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                model.label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            when {
+                inUse -> Tag("In use")
+                recommended -> Tag("Best pick")
             }
         }
     }
@@ -493,8 +476,8 @@ private fun Tag(text: String) {
     Surface(
         color = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
-        shape = MaterialTheme.shapes.small,
+        shape = androidx.compose.foundation.shape.CircleShape,
     ) {
-        Text(text, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+        Text(text, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
     }
 }
