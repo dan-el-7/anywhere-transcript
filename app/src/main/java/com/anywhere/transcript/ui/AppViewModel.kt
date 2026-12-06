@@ -22,7 +22,9 @@ import com.anywhere.transcript.engine.WhisperEngine
 import com.anywhere.transcript.service.TranscriptionService
 import com.anywhere.transcript.transcription.TranscriptionBus
 import com.anywhere.transcript.transcription.TranscriptionUiState
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +36,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 
+/** One-shot message for the app-wide snackbar; [action] runs when its button is tapped. */
+data class UiMessage(
+    val text: String,
+    val actionLabel: String? = null,
+    val action: (() -> Unit)? = null,
+)
+
 class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
+
+    private val _messages = Channel<UiMessage>(Channel.BUFFERED)
+    val messages: Flow<UiMessage> = _messages.receiveAsFlow()
+
+    fun showMessage(msg: UiMessage) {
+        _messages.trySend(msg)
+    }
 
     private val graph: TranscriberApp get() = getApplication()
 
@@ -65,10 +81,15 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
         effectiveTier.map { ModelCatalog.recommendedFor(it) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, ModelCatalog.recommendedFor(autoTier.value))
 
-    /** First-run onboarding: shows until dismissed or explicitly completed. */
-    val needsOnboarding: StateFlow<Boolean> =
-        settings.map { s -> !s.onboardingDone && s.modelId == null }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    /**
+     * First-run onboarding: shows until dismissed or explicitly completed.
+     * null until settings are read from disk — the splash screen stays up
+     * meanwhile. (Defaulting to `true` flashed the Welcome screen on every
+     * cold start, and its auto-download kicked off for returning users.)
+     */
+    val needsOnboarding: StateFlow<Boolean?> =
+        graph.settingsRepo.settings.map { s -> !s.onboardingDone && s.modelId == null }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Marks onboarding done; [modelId] is the picked model (null = skip). */
     fun finishOnboarding(modelId: String?) {
@@ -87,6 +108,11 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
     // ---- transcription ----------------------------------------------------------
 
     fun requestTranscribe(uri: Uri, displayName: String, backendOverride: String? = null) {
+        if (graph.coordinator.isBusy || TranscriptionBus.isActive) {
+            // Never clobber a running job's state; tell the user instead.
+            showMessage(UiMessage("Another transcription is still running — try again when it finishes."))
+            return
+        }
         val model = graph.modelRepo.selectedOrDefault(settings.value, effectiveTier.value)
         val hexArch = com.anywhere.transcript.data.Hexagon.deviceArch()
         val qnnReadyHere = hexArch != null && com.anywhere.transcript.engine.QnnWhisperEngine.modelsReady(getApplication(), hexArch)
@@ -121,7 +147,7 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
     }
 
     fun dismissResult() {
-        TranscriptionBus.reset()
+        if (!TranscriptionBus.isActive) TranscriptionBus.reset()
     }
 
     // ---- models -----------------------------------------------------------------
@@ -142,51 +168,93 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     // ---- custom models -----------------------------------------------------------
 
-    fun addCustomModel(url: String) {
+    fun addCustomModel(url: String, onAdded: () -> Unit = {}) {
         viewModelScope.launch {
             val added = graph.customRepo.addUrl(url)
             _customModelError.value = if (added == null) {
-                "Enter a valid https://…/model.bin URL"
+                "Enter a valid https://…/model.bin URL (or it's already in the list)"
             } else {
                 download(added.toModelInfo())
+                onAdded()
                 null
             }
         }
     }
+
+    private val _importing = MutableStateFlow(false)
+    /** A model file is being copied/extracted (can take a while for GB-sized files). */
+    val importing: StateFlow<Boolean> = _importing.asStateFlow()
 
     fun clearCustomModelError() {
         _customModelError.value = null
     }
 
     fun importModel(uri: Uri) {
+        if (_importing.value) return
+        _importing.value = true
+        _customModelError.value = null
         viewModelScope.launch {
-            val app = getApplication<Application>()
-            val name = (com.anywhere.transcript.ui.components.displayName(app, uri) ?: "imported")
-                .replace(Regex("[^A-Za-z0-9._ -]"), "_")
-
-            // QNN context-binary package (AI Hub zip): extract to files/qnn/<arch>
-            if (name.endsWith(".zip", true)) {
-                importQnnZip(uri, name)
-                return@launch
-            }
-
-            val fileName = if (name.endsWith(".bin", true)) name else "$name.bin"
             try {
-                val dst = graph.modelRepo.modelFile("import-tmp").parentFile!!.resolve(fileName)
-                app.contentResolver.openInputStream(uri)?.use { input ->
-                    dst.outputStream().use { input.copyTo(it) }
-                }
-                if (dst.length() > 0) {
-                    graph.customRepo.addImported(fileName)
-                } else {
-                    dst.delete()
-                    _customModelError.value = "Could not read the selected file"
-                }
-            } catch (t: Throwable) {
-                _customModelError.value = "Import failed: ${t.message ?: "unknown error"}"
+                importModelInternal(uri)
+            } finally {
+                _importing.value = false
             }
         }
     }
+
+    private suspend fun importModelInternal(uri: Uri) {
+        val app = getApplication<Application>()
+        val name = (com.anywhere.transcript.ui.components.displayName(app, uri) ?: "imported")
+            .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+
+        // QNN context-binary package (AI Hub zip): extract to files/qnn/<arch>
+        if (name.endsWith(".zip", true)) {
+            importQnnZip(uri, name)
+            return
+        }
+
+        val fileName = if (name.endsWith(".bin", true)) name else "$name.bin"
+        // Copy on IO: models are hundreds of MB to GBs — doing this on the
+        // main thread froze the UI (ANR) for the whole copy.
+        val error: String? = withContext(Dispatchers.IO) {
+            val dst = graph.modelRepo.modelFile("import-tmp").parentFile!!.resolve(fileName)
+            val tmp = java.io.File(dst.parentFile, "$fileName.import")
+            try {
+                val input = app.contentResolver.openInputStream(uri)
+                    ?: return@withContext "Could not read the selected file"
+                input.use { i -> tmp.outputStream().use { i.copyTo(it, 256 * 1024) } }
+                when {
+                    tmp.length() < 1_000_000 -> "That file is too small to be a Whisper model."
+                    !isGgmlFile(tmp) -> "That doesn't look like a ggml Whisper model (.bin) or a QNN package (.zip)."
+                    else -> {
+                        if (!tmp.renameTo(dst)) {
+                            tmp.copyTo(dst, overwrite = true)
+                        }
+                        null
+                    }
+                }
+            } catch (t: Throwable) {
+                "Import failed: ${t.message ?: "unknown error"}"
+            } finally {
+                tmp.delete()
+            }
+        }
+        if (error != null) {
+            _customModelError.value = error
+            return
+        }
+        graph.customRepo.addImported(fileName)
+        graph.modelRepo.rescan()
+        showMessage(UiMessage("Imported $fileName"))
+    }
+
+    /** ggml/gguf model files start with a little-endian magic: "lmgg" (ggml), "tjgg" (ggjt) or "GGUF". */
+    private fun isGgmlFile(f: java.io.File): Boolean = runCatching {
+        val head = ByteArray(4)
+        f.inputStream().use { if (it.read(head) != 4) return false }
+        val magic = String(head, Charsets.US_ASCII)
+        magic == "lmgg" || magic == "tjgg" || magic == "GGUF" || magic == "fmgg"
+    }.getOrDefault(false)
 
     /**
      * Imports an AI Hub QNN zip: sniffs the arch, extracts the 4 payload
@@ -233,6 +301,7 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
                     if (written.containsAll(com.anywhere.transcript.data.QnnImport.REQUIRED)) {
                         graph.modelRepo.rescan()
                         _customModelError.value = null
+                        showMessage(UiMessage("NPU package for Hexagon $arch imported"))
                     } else {
                         _customModelError.value = "Package incomplete — expected encoder/decoder .onnx + " +
                             "qairt context binaries (found: ${written.joinToString()})."
@@ -253,8 +322,15 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     // ---- history ----------------------------------------------------------------
 
-    fun deleteHistory(id: Long) {
-        viewModelScope.launch { graph.db.historyDao().deleteById(id) }
+    fun deleteHistory(entry: HistoryEntry) {
+        viewModelScope.launch {
+            graph.db.historyDao().deleteById(entry.id)
+            showMessage(
+                UiMessage("Transcript deleted", actionLabel = "Undo") {
+                    viewModelScope.launch { graph.db.historyDao().insert(entry) }
+                },
+            )
+        }
     }
 
     fun clearHistory() {
@@ -265,6 +341,10 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     private val _recordState = MutableStateFlow(com.anywhere.transcript.transcription.RecordUiState())
     val recordState: StateFlow<com.anywhere.transcript.transcription.RecordUiState> = _recordState.asStateFlow()
+
+    /** Bus job id of the last recording's final pass (Record tab shows only that job). */
+    private val _takeJobId = MutableStateFlow<Long?>(null)
+    val takeJobId: StateFlow<Long?> = _takeJobId.asStateFlow()
 
     /** One-shot navigation request from screens without a nav callback. */
     val goToModels = MutableStateFlow(false)
@@ -284,16 +364,26 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 // ForegroundServiceDidNotStartInTimeException. The user is
                 // in-app watching the Record tab; the bus state drives the UI.
                 viewModelScope.launch(Dispatchers.IO) {
-                    graph.coordinator.start(
+                    val id = graph.coordinator.start(
                         android.net.Uri.fromFile(file),
                         "Recording ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())}",
                     )
+                    _takeJobId.value = id
+                    if (id == null) {
+                        showMessage(UiMessage("Another transcription is running, so this take wasn't re-transcribed. The live text is still shown."))
+                    }
                 }
             }
         }
     }
 
     fun startRecording() {
+        if (recordState.value.recording || recordState.value.preloading) return
+        if (TranscriptionBus.isActive) {
+            showMessage(UiMessage("Wait for the current transcription to finish before recording."))
+            return
+        }
+        _takeJobId.value = null
         recordSession.reset()
         recordSession.start()
     }
@@ -317,6 +407,9 @@ class AppViewModel(app: android.app.Application) : AndroidViewModel(app) {
     fun copyToClipboard(text: String) {
         val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("Transcript", text))
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            showMessage(UiMessage("Copied to clipboard"))
+        }
     }
 
     fun shareText(text: String) {

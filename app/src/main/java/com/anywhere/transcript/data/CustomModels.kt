@@ -52,7 +52,7 @@ class CustomModelsRepository(private val context: Context, scope: CoroutineScope
 
     /** Adds a model by URL. Returns null (and changes nothing) for invalid input or duplicates. */
     suspend fun addUrl(url: String): CustomModel? {
-        val clean = url.trim()
+        val clean = normalizeUrl(url)
         if (!isValidModelUrl(clean)) return null
         val file = fileNameFor(clean) ?: return null
         val current = _entries.value
@@ -83,6 +83,17 @@ class CustomModelsRepository(private val context: Context, scope: CoroutineScope
 
     suspend fun remove(id: String) {
         save(_entries.value.filterNot { it.id == id })
+    }
+
+    /**
+     * Hugging Face "blob" links (what the browser shows) serve an HTML page,
+     * not the file: rewrite them to the "resolve" download endpoint.
+     */
+    fun normalizeUrl(url: String): String {
+        val clean = url.trim()
+        return if (clean.startsWith("https://huggingface.co/") && "/blob/" in clean) {
+            clean.replaceFirst("/blob/", "/resolve/")
+        } else clean
     }
 
     fun isValidModelUrl(url: String): Boolean =

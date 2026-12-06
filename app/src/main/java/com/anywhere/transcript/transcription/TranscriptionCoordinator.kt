@@ -36,10 +36,23 @@ class TranscriptionCoordinator(
     private var job: Job? = null
     private var backendOverride: String? = null
 
-    fun start(uri: Uri, displayName: String, backendOverride: String? = null) {
-        if (job?.isActive == true) return
+    /** True while a job is running (only one job at a time shares the bus). */
+    val isBusy: Boolean
+        @Synchronized get() = job?.isActive == true
+
+    /**
+     * Starts a job and returns its bus job id, or null when another job is
+     * still running. The bus is reset synchronously, so observers never see
+     * the previous job's terminal state attributed to this one.
+     */
+    @Synchronized
+    fun start(uri: Uri, displayName: String, backendOverride: String? = null): Long? {
+        if (job?.isActive == true) return null
         this.backendOverride = backendOverride
+        val id = TranscriptionBus.reset()
+        TranscriptionBus.update { it.copy(phase = JobPhase.PREPARING, fileName = displayName, progress = -1f) }
         job = scope.launch { run(uri, displayName) }
+        return id
     }
 
     fun cancel() {
@@ -49,7 +62,6 @@ class TranscriptionCoordinator(
     private suspend fun run(uri: Uri, displayName: String) {
         val startedAt = SystemClock.elapsedRealtime()
         val bus = TranscriptionBus
-        bus.reset()
         try {
             val s = settingsRepo.current()
             val tier = DeviceTier.fromNameOrNull(s.tierOverride) ?: detectTier()
@@ -214,8 +226,7 @@ class TranscriptionCoordinator(
                             text.append(windowText).append(' ')
                         }
                         bus.update { it.copy(partialText = text.toString().trim()) }
-                        val peak = window.maxOf { kotlin.math.abs(it) }
-                        val rms = kotlin.math.sqrt(window.map { it * it }.average().coerceAtLeast(0.0)).toFloat()
+                        val (peak, rms) = levels(window)
                         Log.i(
                             TAG,
                             "window done (QNN): sec=${window.size / 16000.0} peak=${"%.3f".format(peak)} rms=${"%.4f".format(rms)} chars=${windowText.length}",
@@ -245,8 +256,7 @@ class TranscriptionCoordinator(
                         }
 
                         val ok = WhisperEngine.transcribe(ctx, window, s.language, s.translateToEnglish, cb)
-                        val peak = window.maxOf { kotlin.math.abs(it) }
-                        val rms = kotlin.math.sqrt(window.map { it * it }.average().coerceAtLeast(0.0)).toFloat()
+                        val (peak, rms) = levels(window)
                         Log.i(
                             TAG,
                             "window done: sec=${window.size / 16000.0} peak=${"%.3f".format(peak)} rms=${"%.4f".format(rms)} segments=${segments.size} ok=$ok",
@@ -312,6 +322,19 @@ class TranscriptionCoordinator(
                 it.copy(phase = JobPhase.ERROR, error = t.message ?: t.javaClass.simpleName)
             }
         }
+    }
+
+    /** Peak and RMS of a window for logging, without boxing millions of samples. */
+    private fun levels(window: FloatArray): Pair<Float, Float> {
+        if (window.isEmpty()) return 0f to 0f
+        var peak = 0f
+        var sum = 0.0
+        for (v in window) {
+            val a = kotlin.math.abs(v)
+            if (a > peak) peak = a
+            sum += v * v
+        }
+        return peak to kotlin.math.sqrt(sum / window.size).toFloat()
     }
 
     private fun detectTier(): DeviceTier {

@@ -112,7 +112,12 @@ object QnnWhisperEngine {
         if (moved) Log.i(TAG, "migrated legacy qnn/ layout -> qnn/$arch")
     }
 
-    /** Prepares assets + opens the QNN sessions. Returns false on failure (see logcat). */
+    /**
+     * Prepares assets + opens the QNN sessions. Returns false on failure (see logcat).
+     * Synchronized: the Record tab's preload and a file job can race here, and
+     * a double init would open two ~2 GB NPU sessions and leak one handle.
+     */
+    @Synchronized
     fun initIfNeeded(context: Context, arch: String): Boolean {
         if (handle != 0L) return true
         return try {
@@ -146,6 +151,7 @@ object QnnWhisperEngine {
         }
     }
 
+    @Synchronized
     fun release() {
         if (handle != 0L) {
             HtpWhisper.nativeFree(handle)

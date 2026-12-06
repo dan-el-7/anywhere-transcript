@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,11 +17,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,10 +30,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anywhere.transcript.R
@@ -44,37 +47,73 @@ import com.anywhere.transcript.ui.components.Format
 @Composable
 fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val history by vm.history.collectAsStateWithLifecycle(initialValue = emptyList())
-    var detail by remember { mutableStateOf<HistoryEntry?>(null) }
+    var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
+
+    val filtered = remember(history, query) {
+        val q = query.trim()
+        if (q.isEmpty()) history
+        else history.filter { it.text.contains(q, ignoreCase = true) || it.fileName.contains(q, ignoreCase = true) }
+    }
+    // look the entry up by id so the dialog survives rotation and closes
+    // by itself if the entry is deleted
+    val detail = detailId?.let { id -> history.firstOrNull { it.id == id } }
 
     Scaffold(
         modifier = modifier,
-        topBar = { TopAppBar(title = { Text("History") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("History") },
+                actions = {
+                    if (history.isNotEmpty()) {
+                        TextButton(onClick = { confirmClear = true }) { Text("Clear all") }
+                    }
+                },
+            )
+        },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            if (history.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = { vm.clearHistory() }) { Text("Clear all") }
-                }
-            }
             if (history.isEmpty()) {
                 EmptyHistory()
             } else {
+                if (history.size > 3) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                        singleLine = true,
+                        placeholder = { Text("Search transcripts") },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                    )
+                }
+                if (filtered.isEmpty()) {
+                    Text(
+                        "No transcripts match “${query.trim()}”.",
+                        modifier = Modifier.padding(20.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(history, key = { it.id }) { entry ->
+                    items(filtered, key = { it.id }) { entry ->
                         HistoryCard(
                             entry = entry,
-                            onOpen = { detail = entry },
+                            onOpen = { detailId = entry.id },
                             onCopy = { vm.copyToClipboard(entry.text) },
-                            onDelete = { vm.deleteHistory(entry.id) },
+                            onDelete = { vm.deleteHistory(entry) },
                         )
                     }
                     item { Spacer(Modifier.height(32.dp)) }
@@ -85,28 +124,54 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
 
     detail?.let { entry ->
         AlertDialog(
-            onDismissRequest = { detail = null },
-            title = { Text(entry.fileName) },
+            onDismissRequest = { detailId = null },
+            title = {
+                Column {
+                    Text(entry.fileName, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${Format.stamp(entry.createdAt)} · ${Format.duration(entry.audioDurationMs)} · ${entry.modelLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
             text = {
                 SelectionContainer {
                     Text(
-                        entry.text,
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodyMedium,
+                        entry.text.ifBlank { "(No speech detected)" },
+                        modifier = Modifier
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodyLarge,
                     )
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    vm.copyToClipboard(entry.text)
-                    detail = null
-                }) { Text("Copy") }
+                TextButton(onClick = { vm.copyToClipboard(entry.text) }) { Text("Copy") }
             },
             dismissButton = {
+                Row {
+                    TextButton(onClick = { vm.shareText(entry.text) }) { Text("Share") }
+                    TextButton(onClick = { detailId = null }) { Text("Close") }
+                }
+            },
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear all history?") },
+            text = { Text("All ${history.size} transcripts will be deleted. This can't be undone.") },
+            confirmButton = {
                 TextButton(onClick = {
-                    vm.shareText(entry.text)
-                    detail = null
-                }) { Text("Share") }
+                    vm.clearHistory()
+                    confirmClear = false
+                    query = ""
+                }) { Text("Delete all") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
             },
         )
     }
@@ -127,11 +192,18 @@ private fun HistoryCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(entry.fileName, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(
+                        entry.fileName,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         "${Format.stamp(entry.createdAt)} · ${Format.duration(entry.audioDurationMs)} · ${entry.modelLabel}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Row {
@@ -144,10 +216,11 @@ private fun HistoryCard(
                 }
             }
             Text(
-                entry.text,
+                entry.text.ifBlank { "(No speech detected)" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -171,7 +244,7 @@ private fun EmptyHistory() {
         Text("No transcripts yet", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Transcribe a file and it will show up here.",
+            "Transcribe a file or a recording and it will show up here.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

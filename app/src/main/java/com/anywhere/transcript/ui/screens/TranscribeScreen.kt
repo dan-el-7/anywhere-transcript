@@ -60,8 +60,32 @@ fun TranscribeScreen(
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            // The picker's grant is tied to this Activity; the job runs in a
+            // service and can outlive it (long files, user leaves the app).
+            runCatching {
+                ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
             val name = displayName(ctx, uri) ?: "audio"
             vm.requestTranscribe(uri, name)
+        }
+    }
+    val pickTypes = arrayOf("audio/*", "video/*", "application/ogg", "application/x-ogg")
+    // Android 13+: without this the progress notification (and its Cancel
+    // button, and the "Transcript ready" alert) never shows. Ask once, right
+    // before the first pick, then open the picker whatever the answer.
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        picker.launch(pickTypes)
+    }
+    val onPick = {
+        val needsAsk = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !ctx.getSharedPreferences("ui_flags", android.content.Context.MODE_PRIVATE).getBoolean("asked_notif", false)
+        if (needsAsk) {
+            ctx.getSharedPreferences("ui_flags", android.content.Context.MODE_PRIVATE).edit().putBoolean("asked_notif", true).apply()
+            notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            picker.launch(pickTypes)
         }
     }
 
@@ -87,7 +111,7 @@ fun TranscribeScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             when (ui.phase) {
-                JobPhase.IDLE -> IdleContent(vm, onGoToModels) { picker.launch(arrayOf("audio/*", "video/*", "application/ogg", "application/x-ogg")) }
+                JobPhase.IDLE -> IdleContent(vm, onGoToModels, onPick)
                 JobPhase.PREPARING, JobPhase.DECODING, JobPhase.TRANSCRIBING -> ProgressContent(vm, ui)
                 JobPhase.DONE -> ResultContent(vm)
                 JobPhase.ERROR -> ErrorContent(ui, onGoToModels) { vm.dismissResult() }
@@ -112,10 +136,10 @@ private fun IdleContent(vm: AppViewModel, onGoToModels: () -> Unit, onPick: () -
     // detection: listBackends HTP reporting died with the deleted skels, and was
     // OEM-gated anyway. The QNN engine brings its own runtime.
     val hexArch = remember { com.anywhere.transcript.data.Hexagon.deviceArch() }
-    val qnnReady = com.anywhere.transcript.engine.QnnWhisperEngine.modelsReady(
-        ctx,
-        com.anywhere.transcript.data.Hexagon.deviceArch() ?: "v79",
-    )
+    // file-system check: only redo it when download states change
+    val qnnReady = remember(modelStates) {
+        com.anywhere.transcript.engine.QnnWhisperEngine.modelsReady(ctx, hexArch ?: "v79")
+    }
 
     val backendLabel = when {
         selected == null -> "No model yet — download one in the Models tab"
@@ -264,6 +288,13 @@ private fun ResultContent(vm: AppViewModel) {
     val result = ui.result ?: return
     var showTimestamps by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(2000)
+            copied = false
+        }
+    }
+    val wordCount = remember(result) { result.text.split(Regex("\\s+")).count { it.isNotBlank() } }
 
     val displayText = remember(result, showTimestamps) {
         if (!showTimestamps || result.segments.isEmpty()) {
@@ -278,9 +309,11 @@ private fun ResultContent(vm: AppViewModel) {
     SelectionContainer {
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                displayText,
+                displayText.ifBlank { "No speech was detected in this file." },
                 modifier = Modifier.padding(20.dp),
                 style = MaterialTheme.typography.bodyLarge,
+                color = if (displayText.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -300,12 +333,14 @@ private fun ResultContent(vm: AppViewModel) {
                 vm.copyToClipboard(displayText)
                 copied = true
             },
+            enabled = displayText.isNotBlank(),
             modifier = Modifier.weight(1f),
         ) {
             Text(if (copied) "Copied ✓" else "Copy")
         }
         OutlinedButton(
             onClick = { vm.shareText(displayText) },
+            enabled = displayText.isNotBlank(),
             modifier = Modifier.weight(1f),
         ) {
             Text("Share")
@@ -318,6 +353,7 @@ private fun ResultContent(vm: AppViewModel) {
             ResultMeta("Model", "${result.modelLabel} · ${result.backend}")
             ResultMeta("Audio", Format.duration(result.audioDurationMs))
             ResultMeta("Processing", Format.duration(result.processingMs))
+            ResultMeta("Words", wordCount.toString())
         }
     }
 
@@ -350,7 +386,7 @@ private fun ErrorContent(
 ) {
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Transcription failed", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(if (ui.modelMissing) "A model is needed first" else "Transcription failed", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
             Text(ui.error ?: "Unknown error", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
             if (ui.fileName.isNotEmpty()) {
                 Text(ui.fileName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)

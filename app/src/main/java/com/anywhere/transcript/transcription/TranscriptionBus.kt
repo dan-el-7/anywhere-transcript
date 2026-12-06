@@ -22,6 +22,8 @@ data class TranscriptResult(
 )
 
 data class TranscriptionUiState(
+    /** Identifies the job this state belongs to; bumped by [TranscriptionBus.reset]. */
+    val jobId: Long = 0L,
     val phase: JobPhase = JobPhase.IDLE,
     val fileName: String = "",
     val modelId: String = "",
@@ -52,8 +54,21 @@ object TranscriptionBus {
         cancelRequested = true
     }
 
-    fun reset() {
+    /**
+     * Clears the state for a new job (or for dismissal) and returns the new
+     * job id. Observers (the FGS, the Record tab) compare ids so a stale
+     * DONE/ERROR from a previous job is never mistaken for the current one.
+     */
+    @Synchronized
+    fun reset(): Long {
         cancelRequested = false
-        _state.value = TranscriptionUiState()
+        val next = _state.value.jobId + 1
+        _state.value = TranscriptionUiState(jobId = next)
+        return next
     }
+
+    val isActive: Boolean
+        get() = _state.value.phase.let {
+            it == JobPhase.PREPARING || it == JobPhase.DECODING || it == JobPhase.TRANSCRIBING
+        }
 }

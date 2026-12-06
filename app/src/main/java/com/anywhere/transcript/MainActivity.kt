@@ -14,6 +14,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,8 +56,11 @@ class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // hold the splash until settings are read, so neither the Welcome
+        // screen nor the wrong theme flashes on a cold start
+        splash.setKeepOnScreenCondition { viewModel.needsOnboarding.value == null }
         enableEdgeToEdge()
         handleIntent(intent)
         setContent {
@@ -120,8 +127,25 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppRoot(vm: AppViewModel, pendingShare: MutableStateFlow<MainActivity.PendingShare?>) {
-    val onboarding by vm.needsOnboarding.collectAsStateWithLifecycle()
+    val onboardingState by vm.needsOnboarding.collectAsStateWithLifecycle()
     val pending by pendingShare.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        vm.messages.collect { msg ->
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                message = msg.text,
+                actionLabel = msg.actionLabel,
+                withDismissAction = msg.actionLabel == null,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) msg.action?.invoke()
+        }
+    }
+
+    // settings not loaded yet: the splash screen is still showing
+    val onboarding = onboardingState ?: return
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -146,6 +170,7 @@ private fun AppRoot(vm: AppViewModel, pendingShare: MutableStateFlow<MainActivit
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (!showSettings) {
                 NavigationBar {

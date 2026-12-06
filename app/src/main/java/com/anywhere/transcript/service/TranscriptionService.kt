@@ -29,10 +29,15 @@ import kotlinx.coroutines.launch
 class TranscriptionService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var coordinator: TranscriptionCoordinator? = null
+    private lateinit var coordinator: TranscriptionCoordinator
+
+    /** Bus job this service keeps alive; terminal states of other jobs are ignored. */
+    private val trackedJobId = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
     private var collector: Job? = null
     private var foregroundStarted = false
     private var lastNotifiedProgress = -1
+    @Volatile
+    private var lastStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
 
     private lateinit var builder: NotificationCompat.Builder
@@ -46,30 +51,37 @@ class TranscriptionService : Service() {
         wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "anywhere:transcription")?.apply {
             setReferenceCounted(false)
         }
-        coordinator = TranscriptionCoordinator(
-            applicationContext,
-            scope,
-            app.settingsRepo,
-            app.modelRepo,
-            app.db.historyDao(),
-        )
+        // One coordinator per process: the Record tab's final pass and shared
+        // files must never run two jobs against the same bus at once.
+        coordinator = app.coordinator
         builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_wave)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setSilent(true)
+            .setContentIntent(mainPendingIntent())
             .addAction(0, getString(R.string.notif_cancel), cancelPendingIntent())
 
         collector = scope.launch {
-            TranscriptionBus.state.collect { st ->
+            // combine: a job can fail instantly (no model) before onStartCommand
+            // records its id — re-evaluating on id changes catches that.
+            kotlinx.coroutines.flow.combine(TranscriptionBus.state, trackedJobId) { st, id -> st to id }
+                .collect { (st, tracked) ->
+                // A previous job's DONE/ERROR can still be on the bus when this
+                // service is created; acting on it would stop the service (and
+                // cancel nothing useful) right as the new job starts.
+                if (tracked == null || st.jobId != tracked) return@collect
                 when (st.phase) {
                     JobPhase.IDLE -> Unit
                     JobPhase.PREPARING, JobPhase.DECODING, JobPhase.TRANSCRIBING ->
                         updateNotification(st.fileName, st.progress)
                     JobPhase.DONE, JobPhase.ERROR, JobPhase.CANCELLED -> {
+                        trackedJobId.value = null
                         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
                         stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
+                        notifyFinished(st)
+                        // only stop if no newer start arrived meanwhile
+                        stopSelf(lastStartId)
                     }
                 }
             }
@@ -80,6 +92,7 @@ class TranscriptionService : Service() {
         // FGS contract first, unconditionally: started via startForegroundService,
         // so a late or skipped startForeground crashes the app (FGS timeout).
         startForegroundCompat()
+        lastStartId = startId
         when (intent?.action) {
             ACTION_CANCEL -> {
                 TranscriptionBus.requestCancel()
@@ -93,7 +106,17 @@ class TranscriptionService : Service() {
                 }
                 runCatching { wakeLock?.acquire(2 * 60 * 60 * 1000L) } // 2 hours max
                 val name = intent.getStringExtra(EXTRA_NAME) ?: "audio"
-                coordinator?.start(uri, name, intent.getStringExtra(EXTRA_BACKEND))
+                val id = coordinator.start(uri, name, intent.getStringExtra(EXTRA_BACKEND))
+                if (id != null) {
+                    trackedJobId.value = id
+                } else if (TranscriptionBus.isActive) {
+                    // Another job (e.g. a recording's final pass) is running:
+                    // keep it in the foreground until it ends.
+                    trackedJobId.value = TranscriptionBus.state.value.jobId
+                } else {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
             }
             else -> {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -169,6 +192,45 @@ class TranscriptionService : Service() {
         }
     }
 
+    /** Lets the user know a long job finished while they were in another app. */
+    private fun notifyFinished(st: com.anywhere.transcript.transcription.TranscriptionUiState) {
+        if (st.phase == JobPhase.CANCELLED || isAppInForeground()) return
+        val done = st.phase == JobPhase.DONE
+        val n = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_wave)
+            .setContentTitle(getString(if (done) R.string.notif_done_title else R.string.notif_failed_title))
+            .setContentText(
+                if (done) st.result?.text?.take(120)?.ifBlank { null } ?: st.fileName
+                else st.error ?: st.fileName,
+            )
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    if (done) st.result?.text?.take(600) ?: st.fileName else st.error ?: st.fileName,
+                ),
+            )
+            .setContentIntent(mainPendingIntent())
+            .setAutoCancel(true)
+            .build()
+        try {
+            androidx.core.app.NotificationManagerCompat.from(this).notify(DONE_NOTIFICATION_ID, n)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun isAppInForeground(): Boolean {
+        val info = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(info)
+        return info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+    }
+
+    private fun mainPendingIntent() = android.app.PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, com.anywhere.transcript.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     private fun cancelPendingIntent() = android.app.PendingIntent.getService(
         this,
         0,
@@ -179,6 +241,7 @@ class TranscriptionService : Service() {
     companion object {
         const val CHANNEL_ID = "transcription"
         const val NOTIFICATION_ID = 1
+        const val DONE_NOTIFICATION_ID = 3
         const val ACTION_START = "com.anywhere.transcript.action.START"
         const val ACTION_CANCEL = "com.anywhere.transcript.action.CANCEL"
         const val EXTRA_NAME = "extra_name"

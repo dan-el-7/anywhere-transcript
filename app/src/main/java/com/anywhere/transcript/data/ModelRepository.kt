@@ -139,7 +139,11 @@ class ModelRepository(
         // synchronous so the download FGS (and any UI that binds immediately)
         // observes the in-flight state on its very first collect
         setState(model.id) { it.copy(status = ModelStatus.DOWNLOADING, error = null) }
-        val job = scope.launch(Dispatchers.IO) {
+        // LAZY + register before start: a download that fails instantly
+        // (bad URL, no network) used to run its `finally { jobs.remove }`
+        // before `jobs[id] = job`, leaving a stale entry that silently
+        // blocked every retry of that model.
+        val job = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 val dst = modelFile(model.id)
                 val part = File(dir, dst.name + ".part")
@@ -204,6 +208,9 @@ class ModelRepository(
                         if (ModelCatalog.isQnnPackage(model.id)) {
                             extractQnnPackage(dst, archOf(model.id))
                             dst.delete() // 2GB zip no longer needed once extracted
+                            if (!QnnWhisperEngine.modelsReady(appContext, archOf(model.id))) {
+                                throw IOException("Package is missing the encoder/decoder files")
+                            }
                         }
                         setState(model.id) {
                             it.copy(
@@ -236,6 +243,7 @@ class ModelRepository(
             }
         }
         jobs[model.id] = job
+        job.start()
         onDownloadStarted?.invoke()
     }
 

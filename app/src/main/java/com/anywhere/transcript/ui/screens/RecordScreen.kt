@@ -31,8 +31,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +60,13 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val rec by vm.recordState.collectAsStateWithLifecycle()
     val ui by vm.uiState.collectAsStateWithLifecycle()
+    val takeJobId by vm.takeJobId.collectAsStateWithLifecycle()
+    // the bus is shared with the Transcribe tab: only show the final pass of
+    // THIS screen's last take, never some other file's job
+    val takeUi = ui.takeIf { takeJobId != null && it.jobId == takeJobId }
+    val finalPassRunning = takeUi != null &&
+        (takeUi.phase == JobPhase.PREPARING || takeUi.phase == JobPhase.DECODING || takeUi.phase == JobPhase.TRANSCRIBING)
+    var micDenied by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
 
     fun hasMic(): Boolean =
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
@@ -64,6 +75,7 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        micDenied = !granted
         if (granted) vm.startRecording()
     }
 
@@ -84,6 +96,7 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 rec.error != null -> ErrorCard(rec.error!!, rec.modelMissing, onGoToModels = { vm.goToModels.value = true })
                 rec.recording -> LiveCard(rec)
                 rec.preloading -> PreloadCard()
+                micDenied && !hasMic() -> MicDeniedCard()
                 else -> IdleCard(vm)
             }
 
@@ -113,7 +126,7 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 ) {
                     Text("Preparing model…", style = MaterialTheme.typography.titleMedium)
                 }
-            } else {
+            } else if (!finalPassRunning) {
                 Button(
                     onClick = {
                         if (hasMic()) vm.startRecording() else permLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -123,7 +136,12 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         .height(64.dp),
                     shape = MaterialTheme.shapes.extraLarge,
                 ) {
-                    Text("Start recording", style = MaterialTheme.typography.titleMedium)
+                    Icon(painterResource(R.drawable.ic_mic), contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        if (takeUi?.phase == JobPhase.DONE) "Record another" else "Start recording",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
 
@@ -140,31 +158,85 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             }
 
             // after stop: the final pass runs in-process; show its state here
-            if (!rec.recording && rec.elapsedMs > 0 && rec.error == null && ui.phase != JobPhase.IDLE) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        "Finishing the take — transcribing the full recording with complete context…",
-                        modifier = Modifier.padding(20.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
-            if (!rec.recording && rec.elapsedMs > 0 && rec.error == null && ui.phase == JobPhase.DONE && ui.result != null) {
-                SelectionContainer {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Full transcript", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                            Text(ui.result!!.text, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "${ui.result!!.modelLabel} · ${ui.result!!.backend} · saved to History",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            if (!rec.recording && rec.error == null && takeUi != null) {
+                when (takeUi.phase) {
+                    JobPhase.PREPARING, JobPhase.DECODING, JobPhase.TRANSCRIBING -> {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("Finishing the take", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Transcribing the full ${Format.duration(rec.elapsedMs)} recording with complete context…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (takeUi.progress > 0f) {
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        progress = { takeUi.progress },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
+                        // keep the live text visible while the final pass runs
+                        if (rec.liveText.isNotBlank()) {
+                            SelectionContainer {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Live transcript", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                        Text(rec.liveText, style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedButton(onClick = { vm.cancel() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Cancel")
                         }
                     }
-                }
-                OutlinedButton(onClick = { vm.dismissResult() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Done")
+                    JobPhase.DONE -> takeUi.result?.let { result ->
+                        SelectionContainer {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Full transcript", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        result.text.ifBlank { "No speech was detected in this take." },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    Text(
+                                        "${Format.duration(result.audioDurationMs)} · ${result.modelLabel} · ${result.backend} · saved to History",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        if (result.text.isNotBlank()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Button(onClick = { vm.copyToClipboard(result.text) }, modifier = Modifier.weight(1f)) {
+                                    Text("Copy")
+                                }
+                                OutlinedButton(onClick = { vm.shareText(result.text) }, modifier = Modifier.weight(1f)) {
+                                    Text("Share")
+                                }
+                            }
+                        }
+                        TextButton(onClick = { vm.dismissResult() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Clear")
+                        }
+                    }
+                    JobPhase.ERROR -> ErrorCard(
+                        takeUi.error ?: "Unknown error",
+                        takeUi.modelMissing,
+                        onGoToModels = { vm.goToModels.value = true },
+                        title = "Couldn't finish the take",
+                    )
+                    JobPhase.CANCELLED -> Text(
+                        "Final pass cancelled — the live text above is what was captured.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    JobPhase.IDLE -> Unit
                 }
             }
 
@@ -230,11 +302,21 @@ private fun LiveCard(rec: com.anywhere.transcript.transcription.RecordUiState) {
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(
-                    painterResource(R.drawable.ic_wave),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp),
+                val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "rec")
+                val alpha by pulse.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 0.25f,
+                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                        androidx.compose.animation.core.tween(700),
+                        androidx.compose.animation.core.RepeatMode.Reverse,
+                    ),
+                    label = "recAlpha",
+                )
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .size(14.dp)
+                        .alpha(alpha)
+                        .background(MaterialTheme.colorScheme.error, androidx.compose.foundation.shape.CircleShape),
                 )
                 Text("Recording…", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
             }
@@ -254,17 +336,53 @@ private fun LiveCard(rec: com.anywhere.transcript.transcription.RecordUiState) {
 }
 
 @Composable
-private fun ErrorCard(message: String, modelMissing: Boolean, onGoToModels: () -> Unit) {
+private fun ErrorCard(
+    message: String,
+    modelMissing: Boolean,
+    onGoToModels: () -> Unit,
+    title: String = if (modelMissing) "A model is needed first" else "Recording failed",
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Recording failed", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
             if (modelMissing) {
                 Button(onClick = onGoToModels) { Text("Open Models") }
             }
+        }
+    }
+}
+
+@Composable
+private fun MicDeniedCard() {
+    val ctx = LocalContext.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "Microphone access needed",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                "Recording needs the microphone. Audio never leaves this device. " +
+                    "If Android stopped asking, allow it in the app's settings.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            TextButton(onClick = {
+                ctx.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", ctx.packageName, null),
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }) { Text("Open app settings") }
         }
     }
 }

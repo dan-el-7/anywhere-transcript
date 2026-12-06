@@ -72,7 +72,18 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val customModels by vm.customModels.collectAsStateWithLifecycle()
     val customError by vm.customModelError.collectAsStateWithLifecycle()
     val backends = remember { vm.backends }
-    val usage = remember { vm.diskUsageBytes() }
+    val importing by vm.importing.collectAsStateWithLifecycle()
+    // re-measure storage when the set of installed models changes (not on
+    // every download-progress tick: it walks the model directories)
+    val installedKey = states.filterValues { it.status == ModelStatus.DOWNLOADED }.keys
+    val usage = remember(installedKey) { vm.diskUsageBytes() }
+    // the model transcription will actually use (manual pick if installed,
+    // else the tier pick, else any installed model) — highlight THAT one
+    val effectiveId = remember(settings.modelId, tier, installedKey) { vm.selectedModel()?.id }
+    var confirmDelete by remember { mutableStateOf<Pair<ModelInfo, () -> Unit>?>(null) }
+    fun askDelete(model: ModelInfo, action: () -> Unit) {
+        confirmDelete = model to action
+    }
 
     var urlInput by rememberSaveable { mutableStateOf("") }
 
@@ -181,10 +192,10 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 RecommendedCard(
                     model = recommended,
                     state = states[recommended.id],
-                    selected = (settings.modelId ?: if (qnnMode) recommended.id else ModelCatalog.recommended[tier]) == recommended.id,
+                    selected = if (qnnMode) (settings.modelId ?: recommended.id) == recommended.id else effectiveId == recommended.id,
                     onDownload = { vm.download(recommended) },
                     onCancelDownload = { vm.cancelDownload(recommended.id) },
-                    onDelete = { vm.deleteModel(recommended.id) },
+                    onDelete = { askDelete(recommended) { vm.deleteModel(recommended.id) } },
                     onSelect = { vm.selectModel(recommended.id) },
                 )
             }
@@ -204,7 +215,7 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         myArchLabel = myArchLabel,
                         onDownload = { vm.download(model) },
                         onCancelDownload = { vm.cancelDownload(model.id) },
-                        onDelete = { vm.deleteModel(model.id) },
+                        onDelete = { askDelete(model) { vm.deleteModel(model.id) } },
                         onSelect = { vm.selectModel(model.id) },
                     )
                 }
@@ -236,12 +247,12 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         ModelRow(
                             model = model,
                             state = states[model.id],
-                            selected = (settings.modelId ?: ModelCatalog.recommended[tier]) == model.id,
+                            selected = effectiveId == model.id,
                             myArch = myArch,
                             myArchLabel = myArchLabel,
                             onDownload = { vm.download(model) },
                             onCancelDownload = { vm.cancelDownload(model.id) },
-                            onDelete = { vm.deleteModel(model.id) },
+                            onDelete = { askDelete(model) { vm.deleteModel(model.id) } },
                             onSelect = { vm.selectModel(model.id) },
                         )
                     }
@@ -261,10 +272,10 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 ModelRow(
                     model = model,
                     state = states[model.id],
-                    selected = settings.modelId == model.id,
+                    selected = effectiveId == model.id,
                     onDownload = { vm.download(model) },
                     onCancelDownload = { vm.cancelDownload(model.id) },
-                    onDelete = { vm.removeCustomModel(model.id) },
+                    onDelete = { askDelete(model) { vm.removeCustomModel(model.id) } },
                     onSelect = { vm.selectModel(model.id) },
                 )
             }
@@ -284,21 +295,33 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         onValueChange = { urlInput = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        isError = customError != null && urlInput.isNotBlank(),
                         placeholder = { Text("https://huggingface.co/…/ggml-model.bin") },
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(
                             onClick = {
-                                vm.addCustomModel(urlInput)
-                                urlInput = ""
+                                // clear the field only once the URL was accepted
+                                vm.addCustomModel(urlInput) { urlInput = "" }
                             },
                             enabled = urlInput.isNotBlank(),
                         ) {
                             Text("Add by URL")
                         }
-                        Button(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
-                            Text("Import file")
+                        Button(
+                            onClick = { importLauncher.launch(arrayOf("*/*")) },
+                            enabled = !importing,
+                        ) {
+                            Text(if (importing) "Importing…" else "Import file")
                         }
+                    }
+                    if (importing) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(
+                            "Copying the model into the app — large files take a minute.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     if (customError != null) {
                         Text(
@@ -326,6 +349,29 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
 
             item(key = "footer") { Spacer(Modifier.height(32.dp)) }
         }
+    }
+
+    confirmDelete?.let { (model, action) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete ${model.label}?") },
+            text = {
+                Text(
+                    "The model file is removed from this device" +
+                        (if (model.sizeBytes > 0) " (${Format.bytes(model.sizeBytes)})" else "") +
+                        ". You can download it again later.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    action()
+                    confirmDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -373,7 +419,7 @@ private fun RecommendedCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                DownloadAction(status, state, onDownload, onCancelDownload)
+                DownloadAction(status, state, onDownload, onCancelDownload, onDelete)
             }
             if (status == ModelStatus.DOWNLOADING && state != null && state.totalBytes > 0) {
                 LinearProgressIndicator(
@@ -386,17 +432,18 @@ private fun RecommendedCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (status == ModelStatus.DOWNLOADED) {
-                    AssistChip(onClick = onSelect, label = { Text(if (selected) "Selected" else "Use this") })
-                } else {
-                    AssistChip(onClick = onDownload, label = { Text("Download") })
-                }
-                if (status == ModelStatus.DOWNLOADED) {
-                    IconButton(onClick = onDelete) {
-                        Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete model")
-                    }
-                }
+            if (status == ModelStatus.FAILED && state?.error != null) {
+                Text(
+                    "Download failed: ${state.error}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            when (status) {
+                ModelStatus.DOWNLOADED ->
+                    AssistChip(onClick = onSelect, label = { Text(if (selected) "✓ Selected" else "Use this") })
+                ModelStatus.DOWNLOADING -> Unit
+                else -> AssistChip(onClick = onDownload, label = { Text(if (status == ModelStatus.FAILED) "Retry download" else "Download") })
             }
         }
     }
