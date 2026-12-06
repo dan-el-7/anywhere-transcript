@@ -9,7 +9,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -172,33 +177,21 @@ private fun AppRoot(vm: AppViewModel, pendingShare: MutableStateFlow<MainActivit
         return
     }
 
-    Scaffold(
-        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            if (!showSettings) {
-                com.anywhere.transcript.ui.components.PillNavBar(
-                    tabs = listOf(
-                        com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_wave, "Transcribe"),
-                        com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_mic, "Record"),
-                        com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_layers, "Models"),
-                        com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_history, "History"),
-                    ),
-                    selected = tab,
-                    onSelect = { tab = it },
-                )
+    // The pill floats over the screens (no opaque bottom-bar strip): lists
+    // scroll underneath it and end with LocalPillPadding of extra space.
+    Box(Modifier.fillMaxSize()) {
+        // one-shot navigation from Record error card → Models tab
+        val goToModels by vm.goToModels.collectAsStateWithLifecycle()
+        LaunchedEffect(goToModels) {
+            if (goToModels) {
+                tab = 2
+                vm.goToModels.value = false
             }
-        },
-    ) { pad ->
-        Column(Modifier.padding(bottom = pad.calculateBottomPadding())) {
-            // one-shot navigation from Record error card → Models tab
-            val goToModels by vm.goToModels.collectAsStateWithLifecycle()
-            LaunchedEffect(goToModels) {
-                if (goToModels) {
-                    tab = 2
-                    vm.goToModels.value = false
-                }
-            }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.anywhere.transcript.ui.components.LocalPillPadding provides
+                if (showSettings) 0.dp else com.anywhere.transcript.ui.components.PillNavBarHeight,
+        ) {
             when {
                 showSettings -> SettingsScreen(vm, onBack = { showSettings = false })
                 tab == 0 -> TranscribeScreen(
@@ -211,5 +204,25 @@ private fun AppRoot(vm: AppViewModel, pendingShare: MutableStateFlow<MainActivit
                 else -> HistoryScreen(vm)
             }
         }
+        if (!showSettings) {
+            com.anywhere.transcript.ui.components.PillNavBar(
+                tabs = listOf(
+                    com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_wave, "Transcribe"),
+                    com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_mic, "Record"),
+                    com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_layers, "Models"),
+                    com.anywhere.transcript.ui.components.PillTab(R.drawable.ic_history, "History"),
+                ),
+                selected = tab,
+                onSelect = { tab = it },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+        SnackbarHost(
+            snackbar,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = if (showSettings) 0.dp else com.anywhere.transcript.ui.components.PillNavBarHeight),
+        )
     }
 }

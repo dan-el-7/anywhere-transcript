@@ -219,7 +219,7 @@ fun RecordScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(24.dp + com.anywhere.transcript.ui.components.LocalPillPadding.current))
         }
     }
 }

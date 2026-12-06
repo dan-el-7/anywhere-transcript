@@ -286,7 +286,7 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
 
-            item(key = "footer") { Spacer(Modifier.height(24.dp)) }
+            item(key = "footer") { Spacer(Modifier.height(24.dp + com.anywhere.transcript.ui.components.LocalPillPadding.current)) }
         }
     }
 

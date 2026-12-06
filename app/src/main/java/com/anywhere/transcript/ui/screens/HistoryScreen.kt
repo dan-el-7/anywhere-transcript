@@ -145,7 +145,7 @@ fun HistoryScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                             )
                         }
                     }
-                    item { Spacer(Modifier.height(32.dp)) }
+                    item { Spacer(Modifier.height(32.dp + com.anywhere.transcript.ui.components.LocalPillPadding.current)) }
                 }
             }
         }

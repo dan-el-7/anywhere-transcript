@@ -55,6 +55,12 @@ import kotlin.math.roundToInt
 
 data class PillTab(@DrawableRes val icon: Int, val label: String)
 
+/** Height the floating pill takes above the system navigation bar (68 + 12 + 4). */
+val PillNavBarHeight = 84.dp
+
+/** Extra bottom space a screen adds at the end of its scroll so nothing stays under the pill. */
+val LocalPillPadding = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
 /**
  * Floating pill navigation, ported from Ratio'd's nav pill. Tap a tab, or
  * press and slide across the pill: the capsule follows the finger, the tab
