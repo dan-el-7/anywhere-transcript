@@ -388,8 +388,14 @@ class TranscriptionCoordinator(
                                 it.copy(progress = (i + 1f) / groups.size, partialText = done.joinToString(" ") { d -> d.text })
                             }
                         }
-                        outSegments = done
-                        outText = done.joinToString(" ") { it.text }
+                        if (done.isEmpty() && !TranscriptionBus.cancelRequested) {
+                            // never trade a real transcript for nothing
+                            Log.w(TAG, "translator returned nothing for ${groups.size} group(s)")
+                            translateNote = "The translator returned nothing, so this is the original-language transcript."
+                        } else {
+                            outSegments = done
+                            outText = done.joinToString(" ") { it.text }
+                        }
                     } finally {
                         TranslatorEngine.release()
                     }

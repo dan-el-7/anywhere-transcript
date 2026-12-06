@@ -27,6 +27,9 @@ object TranslatorEngine {
     private const val TAG = "Translator"
     private const val PARTS = 4
 
+    /** Oldest package revision that works (rev 1's RMSNorm overflowed fp16 and only produced EOS). */
+    private const val MIN_REVISION = 2
+
     /** Longest piece of source text per call, in tokens; longer text is split at sentence ends. */
     private const val MAX_SOURCE_TOKENS = 200
 
@@ -57,7 +60,9 @@ object TranslatorEngine {
 
     fun modelsReady(context: Context, arch: String): Boolean {
         val d = modelDir(context, arch)
-        return FILES.all { File(d, it).let { f -> f.isFile && f.length() > 0 } }
+        if (!FILES.all { File(d, it).let { f -> f.isFile && f.length() > 0 } }) return false
+        // an outdated package counts as missing, so the Models tab offers the new one
+        return runCatching { JSONObject(File(d, "qwen3mt.json").readText()).optInt("revision", 1) >= MIN_REVISION }.getOrDefault(false)
     }
 
     fun deleteExtracted(context: Context, arch: String) {
