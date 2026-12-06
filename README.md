@@ -25,7 +25,7 @@ Long files keep going in the background, and you'll get a notification when the 
 ### Which model?
 
 - **Snapdragon 8 Gen 1 through 8 Elite Gen 5:** the **Whisper Turbo** NPU package for your chip (~2 GB). Best quality and the fastest by far.
-  - **Qwen3-ASR (beta)** is the other NPU option there (~1.9 GB, 30 languages): more accurate than Whisper at about the same speed.
+  - **Qwen3-ASR** is the other NPU option there (~1.9 GB, 30 languages) and the app's best pick: more accurate than Whisper, at about 4× realtime on the 8 Elite (Whisper Turbo is about 7×).
 - **Everything else:** a `q8_0` model for your phone's tier (base for 4 GB of RAM, small for 8 GB, Large-v3 Turbo for 16 GB). These run on the CPU.
 
 Settings lets you choose the language, translate to English, and pick the compute backend (Auto, QNN, GPU or CPU). If the chosen backend fails to start, it falls back to the CPU on its own.

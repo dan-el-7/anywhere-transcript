@@ -11,7 +11,7 @@ can actually use:
 | Engine | Status | Notes |
 |---|---|---|
 | **QNN (Hexagon NPU)** | ✅ Works well | Whisper Turbo fp16 as precompiled context binaries (~2 GB/arch, Snapdragon 8 Gen 1 → 8 Elite Gen 5); ~7× realtime on 8 Elite |
-| **Qwen3-ASR (QNN, beta)** | 🧪 Beta | Qwen3-ASR-0.6B fp16, static graphs compiled per arch (~1.9 GB zip); about 8× realtime on 8 Elite in AI Hub profiling |
+| **Qwen3-ASR (QNN)** | ✅ Works | Qwen3-ASR-0.6B fp16, static graphs compiled per arch (~1.9 GB zip); about 4× realtime on 8 Elite in the app. AI Hub profiles the graphs at ~8×; the gap is host-side work per step (fp32↔fp16 I/O and KV-cache copies) |
 | **CPU** | ✅ Works everywhere | Including non-Qualcomm SoCs; slower for large models |
 | **OpenCL / Vulkan GPU** | ⚠️ Opt-in, iffy | Some Adreno drivers abort uncatchably, so OpenCL stays off unless explicitly picked |
 

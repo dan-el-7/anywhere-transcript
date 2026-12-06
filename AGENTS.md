@@ -89,7 +89,7 @@ ADB=adb   # on PATH: %LOCALAPPDATA%/Android/Sdk/platform-tools
   stores specials as empty entries): SOT=50258, TRANSCRIBE=50360 (turbo),
   NOTIMESTAMPS=50364, langs from 50259. Wrong ids → fast but EMPTY output.
 
-- **Qwen3-ASR (beta, v0.2.20)**: second NPU engine (`QwenAsrEngine`), model ids
+- **Qwen3-ASR (since v0.2.20, best pick from v0.2.22)**: second NPU engine (`QwenAsrEngine`), model ids
   `qwen3asr-<arch>`, zips hosted at HF `dan-el-7/qwen3-asr-0.6b-qnn`, extracted
   to external `qwen/<arch>/` (a THIRD storage root — `diskUsageBytes()` sums it
   too). Routing is model-based like QNN Whisper (`ModelCatalog.isQwenPackage`;

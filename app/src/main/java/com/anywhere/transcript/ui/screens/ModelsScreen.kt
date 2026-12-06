@@ -120,10 +120,10 @@ fun ModelsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val installed = (catalog + if (qnnMode) emptyList() else customModels).filter { statusOf(it) == ModelStatus.DOWNLOADED }
     val installedIds = installed.map { it.id }.toSet()
 
-    // ---- curated picks for this phone: proven NPU model, the Qwen beta, the CPU tier pick ----
+    // ---- curated picks for this phone: Qwen (most accurate), Whisper Turbo (fastest), the CPU tier pick ----
     val npuArch = chip.arch?.takeIf { chip.confirmed }
     val picks: List<ModelInfo> = buildList {
-        npuArch?.let { a -> ModelCatalog.byId["qnn-turbo-$a"]?.let(::add); ModelCatalog.byId["qwen3asr-$a"]?.let(::add) }
+        npuArch?.let { a -> ModelCatalog.byId["qwen3asr-$a"]?.let(::add); ModelCatalog.byId["qnn-turbo-$a"]?.let(::add) }
         if (!qnnMode) add(ModelCatalog.recommendedFor(tier))
     }
     val recommended = picks.firstOrNull() ?: ModelCatalog.recommendedFor(tier)
@@ -348,8 +348,8 @@ private fun Group(content: @Composable () -> Unit) {
 
 /** One plain line on why you'd pick this model. */
 private fun blurbFor(m: ModelInfo, chip: Chip): String = when {
-    ModelCatalog.isQwenPackage(m.id) -> "Beta · most accurate · runs on the NPU · 30 languages"
-    ModelCatalog.isWhisperQnnPackage(m.id) -> "Fast · runs on the NPU · 99 languages"
+    ModelCatalog.isQwenPackage(m.id) -> "Most accurate · runs on the NPU · 30 languages"
+    ModelCatalog.isWhisperQnnPackage(m.id) -> "Fastest · runs on the NPU · 99 languages"
     m.tier == DeviceTier.LOW -> "Small and quick · works on any phone"
     m.tier == DeviceTier.MID -> "Balanced · works on any phone"
     else -> "Accurate but slower · runs on the CPU"
